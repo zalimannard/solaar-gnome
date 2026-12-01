@@ -23,8 +23,15 @@ from typing import Callable
 import gi
 import yaml
 
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw
+from gi.repository import Gio  # NOQA: E402
+from gi.repository import GLib  # NOQA: E402
+
 from logitech_receiver.common import Alert
 
+from solaar import NAME
 from solaar.i18n import _
 from solaar.ui.config_panel import change_setting
 from solaar.ui.config_panel import record_setting
@@ -37,14 +44,7 @@ from . import diversion_rules
 from . import tray
 from . import window
 
-gi.require_version("Gtk", "3.0")
-from gi.repository import Gio  # NOQA: E402
-from gi.repository import GLib  # NOQA: E402
-from gi.repository import Gtk  # NOQA: E402
-
 logger = logging.getLogger(__name__)
-
-assert Gtk.get_major_version() > 2, "Solaar requires Gtk 3 python bindings"
 
 
 APP_ID = "io.github.pwr_solaar.solaar"
@@ -62,8 +62,8 @@ def _startup(app, startup_hook, use_tray, show_window):
     common.start_async()
     desktop_notifications.init()
     if use_tray:
-        tray.init(lambda _ignore: window.destroy())
-    window.init(show_window, use_tray)
+        use_tray = tray.init(lambda _ignore: window.destroy())
+    window.init(show_window or not use_tray, use_tray)
     startup_hook()
 
 
@@ -106,7 +106,8 @@ def run_loop(
 ):
     assert use_tray or show_window, "need either tray or visible window"
 
-    application = Gtk.Application.new(APP_ID, Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    GLib.set_application_name(NAME)
+    application = Adw.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
     application.connect(
         "startup",

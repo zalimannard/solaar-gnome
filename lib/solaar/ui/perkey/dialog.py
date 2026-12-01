@@ -24,23 +24,20 @@ a key so it doesn't open two windows.
 
 from __future__ import annotations
 
-from enum import Enum
 from typing import Hashable
 
 import gi
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Adw
 from gi.repository import Gtk  # NOQA: E402
 
 from solaar.i18n import _  # NOQA: E402
+from solaar.ui.widgets import margins, pack
 
 from .editor import PerKeyEditor  # NOQA: E402
 from .layout import Layout  # NOQA: E402
 from .protocol import PerKeyColorSink  # NOQA: E402
-
-
-class GtkSignal(Enum):
-    DELETE_EVENT = "delete-event"
 
 
 _dialogs: dict[Hashable, "PerKeyEditorDialog"] = {}
@@ -54,7 +51,7 @@ class PerKeyEditorDialog:
         self._editor: PerKeyEditor | None = None
         self._sink: PerKeyColorSink | None = None
 
-    def _on_delete(self, _w, _e) -> bool:
+    def _on_delete(self, _w) -> bool:
         self._destroy()
         _dialogs.pop(self._key, None)
         return True
@@ -76,32 +73,20 @@ class PerKeyEditorDialog:
         if self._window is not None and self._sink is sink:
             self._window.present()
             return
-        # Otherwise build a fresh window. We always recreate rather than
-        # swap content in place because Gtk.Window.resize() after first
-        # show is unreliable across X11/Wayland WMs — the WM often keeps
-        # the original geometry — and a new window picks up the layout's
-        # natural size cleanly on first show.
         self._destroy()
         self._sink = sink
-        self._window = Gtk.Window()
+        self._window = Adw.Window()
         self._window.set_title(_("Per-key Lighting") + " — " + sink.title)
-        header = Gtk.HeaderBar(title=_("Per-key Lighting"), subtitle=sink.title, show_close_button=True)
-        header.show()
-        self._window.set_titlebar(header)
-        self._window.connect(GtkSignal.DELETE_EVENT.value, self._on_delete)
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=_("Per-key Lighting"), subtitle=sink.title))
+        toolbar.add_top_bar(header)
+        self._window.set_content(toolbar)
+        self._window.connect("close-request", self._on_delete)
         self._wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self._wrapper.set_border_width(16)
-        self._window.add(self._wrapper)
+        margins(self._wrapper, 16)
+        toolbar.set_content(self._wrapper)
         self._editor = PerKeyEditor(sink, layout)
-        self._wrapper.pack_start(self._editor, True, True, 0)
-        self._wrapper.show_all()
-        # Ask GTK what the wrapper actually wants to be — the canvas's
-        # size_request propagates up through ScrolledWindow + editor VBox
-        # (toolbar + scrolled canvas) + the wrapper's border, so the
-        # natural size already accounts for every layout contribution.
-        _min, nat = self._wrapper.get_preferred_size()
-        if nat.width > 0 and nat.height > 0:
-            self._window.resize(nat.width, nat.height)
+        pack(self._wrapper, self._editor, True)
         self._window.present()
 
 

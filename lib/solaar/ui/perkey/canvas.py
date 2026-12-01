@@ -22,13 +22,11 @@ from __future__ import annotations
 
 import logging
 
-from enum import Enum
 from typing import Callable
 
 import gi
 
-gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk  # NOQA: E402
+gi.require_version("Gtk", "4.0")
 from gi.repository import GObject  # NOQA: E402
 from gi.repository import Gtk  # NOQA: E402
 
@@ -39,14 +37,6 @@ from .tools import TOOLS  # NOQA: E402
 from .tools import ToolContext  # NOQA: E402
 
 logger = logging.getLogger(__name__)
-
-
-class GtkSignal(Enum):
-    DRAW = "draw"
-    BUTTON_PRESS_EVENT = "button-press-event"
-    BUTTON_RELEASE_EVENT = "button-release-event"
-    MOTION_NOTIFY_EVENT = "motion-notify-event"
-    LEAVE_NOTIFY_EVENT = "leave-notify-event"
 
 
 CELL_PX = 36
@@ -73,20 +63,16 @@ class KeyboardCanvas(Gtk.DrawingArea):
         self._motion_cell: BoundCell | None = None
         self._brush_path: list[int] = []
         self._dragging: bool = False
-        self.set_can_focus(True)
-        self.add_events(
-            Gdk.EventMask.BUTTON_PRESS_MASK
-            | Gdk.EventMask.BUTTON_RELEASE_MASK
-            | Gdk.EventMask.POINTER_MOTION_MASK
-            | Gdk.EventMask.LEAVE_NOTIFY_MASK
-        )
-        self.connect(GtkSignal.DRAW.value, self._on_draw)
-        self.connect(GtkSignal.BUTTON_PRESS_EVENT.value, self._on_press)
-        self.connect(GtkSignal.BUTTON_RELEASE_EVENT.value, self._on_release)
-        self.connect(GtkSignal.MOTION_NOTIFY_EVENT.value, self._on_motion)
-        self.connect(GtkSignal.LEAVE_NOTIFY_EVENT.value, self._on_leave)
-
-    # ---- public API ----
+        self.set_focusable(True)
+        self.set_draw_func(self._on_draw)
+        click = Gtk.GestureClick(button=1)
+        click.connect("pressed", self._on_press)
+        click.connect("released", self._on_release)
+        self.add_controller(click)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", self._on_motion)
+        motion.connect("leave", self._on_leave)
+        self.add_controller(motion)
 
     def set_layout(self, bound: BoundLayout) -> None:
         self._bound = bound
@@ -183,7 +169,7 @@ class KeyboardCanvas(Gtk.DrawingArea):
 
     # ---- draw ----
 
-    def _on_draw(self, _widget, cr) -> bool:
+    def _on_draw(self, _widget, cr, _width, _height) -> bool:
         if not self._bound:
             return False
         for bc in self._bound.matrix:
@@ -364,10 +350,8 @@ class KeyboardCanvas(Gtk.DrawingArea):
 
     # ---- input ----
 
-    def _on_press(self, _w, event: Gdk.EventButton) -> bool:
-        if event.button != 1:
-            return False
-        bc = self._cell_at(event.x, event.y)
+    def _on_press(self, _w, _count, x, y) -> bool:
+        bc = self._cell_at(x, y)
         if bc is None:
             return False
         tool = TOOLS.get(self._tool_name)
@@ -385,10 +369,10 @@ class KeyboardCanvas(Gtk.DrawingArea):
             self.queue_draw()
         return True
 
-    def _on_motion(self, _w, event: Gdk.EventMotion) -> bool:
+    def _on_motion(self, _w, x, y) -> bool:
         if not self._dragging:
             return False
-        bc = self._cell_at(event.x, event.y)
+        bc = self._cell_at(x, y)
         if bc is None:
             return False
         tool = TOOLS.get(self._tool_name)
@@ -405,8 +389,8 @@ class KeyboardCanvas(Gtk.DrawingArea):
             self.queue_draw()
         return True
 
-    def _on_release(self, _w, event: Gdk.EventButton) -> bool:
-        if event.button != 1 or not self._dragging:
+    def _on_release(self, _w, _count, x, y) -> bool:
+        if not self._dragging:
             return False
         self._dragging = False
         if self._press_cell is None:
@@ -447,6 +431,6 @@ class KeyboardCanvas(Gtk.DrawingArea):
             self.emit("paint", delta)
         return True
 
-    def _on_leave(self, _w, _event) -> bool:
+    def _on_leave(self, _w) -> bool:
         # don't cancel drags on leave; let the user re-enter
         return False

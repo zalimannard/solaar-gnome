@@ -19,6 +19,7 @@ from contextlib import contextmanager as contextlib_contextmanager
 from typing import Any
 from typing import Callable
 
+from solaar.ui.widgets import children
 from gi.repository import Gtk
 from logitech_receiver import diversion
 
@@ -106,7 +107,7 @@ class RuleComponentUI(abc.ABC):
         return ""
 
     def _remove_panel_items(self):
-        for c in self.panel.get_children():
+        for c in children(self.panel):
             self.panel.remove(c)
 
     def update_devices(self):  # noqa: B027

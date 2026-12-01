@@ -28,12 +28,13 @@ from enum import Enum
 
 import gi
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk  # NOQA: E402
 from gi.repository import GObject  # NOQA: E402
 from gi.repository import Gtk  # NOQA: E402
 
 from solaar.i18n import _  # NOQA: E402
+from solaar.ui.widgets import pack
 
 from ._icons import attach_themed_icon  # NOQA: E402
 
@@ -89,23 +90,17 @@ class Palette(Gtk.Box):
         self._color_btn.set_rgba(_int_to_rgba(self._color))
         self._color_btn.set_tooltip_text(_("Active color"))
         self._color_btn.connect(GtkSignal.COLOR_SET.value, self._on_color_set)
-        self.pack_start(self._color_btn, False, False, 0)
+        pack(self, self._color_btn)
 
         self._unset_btn = Gtk.ToggleButton()
         self._unset_btn.set_tooltip_text(_("Paint as 'no change' — clears the cell to the zone base color"))
         unset_label = _("Unset")
         if attach_themed_icon(self._unset_btn, _UNSET_ICON_NAME) is not None:
-            self._unset_btn.get_accessible().set_name(unset_label)
+            self._unset_btn.update_property([Gtk.AccessibleProperty.LABEL], [unset_label])
         else:
             self._unset_btn.set_label(unset_label)
         self._unset_btn.connect(GtkSignal.TOGGLED.value, self._on_unset_toggled)
-        self.pack_start(self._unset_btn, False, False, 0)
-
-    def shutdown(self) -> None:
-        # attach_themed_icon connects to the button's own style-updated
-        # signal; GTK disconnects it automatically when the button is
-        # destroyed, so there is nothing to clean up here.
-        pass
+        pack(self, self._unset_btn)
 
     def _on_color_set(self, btn: Gtk.ColorButton) -> None:
         c = _rgb_to_int(btn.get_rgba())
@@ -158,11 +153,7 @@ class GradientSwatch(Gtk.DrawingArea):
         self.set_size_request(self.SIZE, self.SIZE)
         self._active: int = 0xFF0000
         self._previous: int = 0xFF0000
-        self.connect(GtkSignal.DRAW.value, self._on_draw)
-        # Re-render when the GTK theme changes, so the rounded-square
-        # outline (drawn in the theme foreground color) stays in sync
-        # with the tool icons next to it.
-        self.connect("style-updated", lambda w: w.queue_draw())
+        self.set_draw_func(self._on_draw)
 
     def update(self, active: int, previous: int) -> None:
         self._active = int(active)
@@ -188,7 +179,7 @@ class GradientSwatch(Gtk.DrawingArea):
         cr.arc(x + r, y + r, r, 3.1416, 4.7124)
         cr.close_path()
 
-    def _on_draw(self, _w, cr) -> None:
+    def _on_draw(self, _w, cr, _width, _height) -> None:
         import cairo  # local: keeps the module light when GradientSwatch isn't built
 
         def rgb(c: int) -> tuple[float, float, float]:
@@ -226,7 +217,7 @@ class GradientSwatch(Gtk.DrawingArea):
         cr.restore()  # drop clip
 
         self._rounded_rect_path(cr, 3, 3, 18, 18, 2)
-        fg = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        fg = self.get_color()
         cr.set_source_rgba(fg.red, fg.green, fg.blue, fg.alpha)
         cr.set_line_width(2)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)

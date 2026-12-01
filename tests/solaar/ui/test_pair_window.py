@@ -10,10 +10,10 @@ import pytest
 from logitech_receiver import receiver
 from solaar.ui import pair_window
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # NOQA: E402
 
-gtk_init = Gtk.init_check()[0]
+gtk_init = Gtk.init_check()
 
 
 @dataclass
@@ -55,7 +55,7 @@ class Assistant:
     drawable: bool = True
     pages: List[Any] = field(default_factory=list)
 
-    def is_drawable(self):
+    def get_mapped(self):
         return self.drawable
 
     def next_page(self):

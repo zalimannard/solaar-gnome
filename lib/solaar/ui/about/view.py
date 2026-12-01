@@ -13,31 +13,25 @@
 ## You should have received a copy of the GNU General Public License along
 ## with this program; if not, write to the Free Software Foundation, Inc.,
 ## 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-from enum import Enum
 from typing import List
 from typing import Tuple
 from typing import Union
 
+from gi.repository import Adw
 from gi.repository import Gtk
 
 from solaar import NAME
 
 
-class GtkSignal(Enum):
-    RESPONSE = "response"
-
-
 class AboutView:
     def __init__(self) -> None:
-        self.view: Union[Gtk.AboutDialog, None] = None
+        self.view: Union[Adw.AboutDialog, None] = None
 
     def init_ui(self) -> None:
-        self.view = Gtk.AboutDialog(use_header_bar=True)
-        self.view.set_program_name(NAME)
-        self.view.set_logo_icon_name("solaar-gnome")
+        self.view = Adw.AboutDialog()
+        self.view.set_application_name(NAME)
+        self.view.set_application_icon("solaar-gnome")
         self.view.set_license_type(Gtk.License.GPL_2_0)
-
-        self.view.connect(GtkSignal.RESPONSE.value, lambda x, y: self.handle_close(x))
 
     def update_version_info(self, version: str) -> None:
         self.view.set_version(version)
@@ -49,7 +43,7 @@ class AboutView:
         self.view.set_copyright(copyright_text)
 
     def update_authors(self, authors: List[str]) -> None:
-        self.view.set_authors(authors)
+        self.view.set_developers(authors)
 
     def update_credits(self, credit_sections: List[Tuple[str, List[str]]]) -> None:
         for section_name, people in credit_sections:
@@ -60,11 +54,9 @@ class AboutView:
         self.view.set_translator_credits(translator_credits)
 
     def update_website(self, website):
-        self.view.set_website_label(NAME)
         self.view.set_website(website)
 
     def show(self) -> None:
-        self.view.present()
+        from solaar.ui import window
 
-    def handle_close(self, event) -> None:
-        event.hide()
+        self.view.present(window._window)

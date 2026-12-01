@@ -24,7 +24,7 @@ import gi
 from solaar.i18n import _
 from solaar.tasks import TaskRunner
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import GLib  # NOQA: E402
 from gi.repository import Gtk  # NOQA: E402
 
@@ -71,10 +71,12 @@ def _error_dialog(reason: ErrorReason, object_):
     logger.error("error: %s %s", reason, object_)
     title, text = _create_error_text(reason, object_)
 
-    m = Gtk.MessageDialog(None, Gtk.DialogFlags.MODAL, Gtk.MessageType.ERROR, Gtk.ButtonsType.CLOSE, text)
-    m.set_title(title)
-    m.run()
-    m.destroy()
+    from gi.repository import Adw
+    from . import window
+
+    message = Adw.AlertDialog(heading=title, body=text)
+    message.add_response("close", _("Close"))
+    message.present(window._window)
 
 
 def error_dialog(reason: ErrorReason, object_):

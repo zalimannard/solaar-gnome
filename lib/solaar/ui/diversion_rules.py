@@ -32,6 +32,10 @@ from typing import Callable
 from typing import Dict
 from typing import Optional
 
+from functools import partial
+
+from gi.repository import Adw
+from gi.repository import Gio
 from gi.repository import Gdk
 from gi.repository import GObject
 from gi.repository import Gtk
@@ -45,6 +49,7 @@ from logitech_receiver.settings_templates import SETTINGS
 from logitech_receiver.settings_validator import Range
 
 from solaar.i18n import _
+from solaar.ui.widgets import children, pack
 from solaar.ui import rule_actions
 from solaar.ui import rule_conditions
 from solaar.ui.rule_base import RuleComponentUI
@@ -125,25 +130,49 @@ class RuleComponentWrapper(GObject.GObject):
         return COMPONENT_UI.get(type(self.component), UnsupportedRuleComponentUI)
 
 
-def _create_close_dialog(window: Gtk.Window) -> Gtk.MessageDialog:
-    """Creates rule editor close dialog, when unsaved changes are present."""
-    dialog = Gtk.MessageDialog(
-        window,
-        type=Gtk.MessageType.QUESTION,
-        title=_("Make changes permanent?"),
-        flags=Gtk.DialogFlags.MODAL,
-    )
-    dialog.set_default_size(400, 100)
-    dialog.add_buttons(
-        _("Yes"),
-        Gtk.ResponseType.YES,
-        _("No"),
-        Gtk.ResponseType.NO,
-        _("Cancel"),
-        Gtk.ResponseType.CANCEL,
-    )
-    dialog.set_markup(_("If you choose No, changes will be lost when Solaar is closed."))
-    return dialog
+@dataclass
+class RuleMenuItem:
+    label: str
+    activate: Callable | None = None
+    submenu: list | None = None
+
+
+def _popup_actions(entries, widget, rect=None):
+    if not entries:
+        return
+    actions = Gio.SimpleActionGroup.new()
+
+    def model(items):
+        menu = Gio.Menu()
+        section = Gio.Menu()
+        for item in items:
+            if item is None:
+                menu.append_section(None, section)
+                section = Gio.Menu()
+            elif item.submenu is not None:
+                section.append_submenu(item.label, model(item.submenu))
+            else:
+                name = f"item{len(actions.list_actions())}"
+                action = Gio.SimpleAction.new(name, None)
+                action.connect("activate", lambda *_args, fn=item.activate: fn())
+                actions.add_action(action)
+                section.append(item.label, "rule." + name)
+        menu.append_section(None, section)
+        return menu
+
+    popover = Gtk.PopoverMenu.new_from_model(model(entries))
+    popover.insert_action_group("rule", actions)
+    parent = widget.get_root().get_content()
+    ok, bounds = widget.compute_bounds(parent)
+    point = Gdk.Rectangle()
+    if ok:
+        point.x = int(bounds.get_x() + (rect.x if rect else widget.get_width() / 2))
+        point.y = int(bounds.get_y() + (rect.y if rect else widget.get_height()))
+        point.width = point.height = 1
+        popover.set_pointing_to(point)
+    popover.set_parent(parent)
+    popover.connect("closed", lambda pop: pop.unparent())
+    popover.popup()
 
 
 def _create_selected_rule_edit_panel() -> Gtk.Grid:
@@ -249,14 +278,8 @@ class ActionMenu:
         self._populate_model_func = populate_model_func
         self._on_update = on_update
 
-    def create_menu_event_button_released(self, v, e):
-        if e.button == Gdk.BUTTON_SECONDARY:
-            menu = self.selection_menu()
-            if menu.get_children():
-                menu.popup_at_pointer(e)
-
     def selection_menu(self):
-        menu = Gtk.Menu()
+        menu = []
         m, it = self.tree_view.get_selection().get_selected()
         if it is None:
             return menu
@@ -268,8 +291,8 @@ class ActionMenu:
         if enabled_actions.wrap:
             menu.append(self._menu_wrap(m, it))
             menu.append(self._menu_negate(m, it))
-        if menu.get_children() and (enabled_actions.copy or enabled_actions.delete):
-            menu.append(Gtk.SeparatorMenuItem(visible=True))
+        if menu and (enabled_actions.copy or enabled_actions.delete):
+            menu.append(None)
         if enabled_actions.delete:
             menu.append(self._menu_cut(m, it))
         if enabled_actions.copy and enabled_actions.c is not None:
@@ -278,28 +301,28 @@ class ActionMenu:
             p = self._menu_paste(m, it)
             menu.append(p)
             if enabled_actions.c is None:  # just a placeholder
-                p.set_label(_("Paste here"))
+                p.label = _("Paste here")
             else:
-                p.set_label(_("Paste above"))
+                p.label = _("Paste above")
                 p2 = self._menu_paste(m, it, below=True)
-                p2.set_label(_("Paste below"))
+                p2.label = _("Paste below")
                 menu.append(p2)
         elif enabled_actions.insert_only_rule and isinstance(_rule_component_clipboard, diversion.Rule):
             p = self._menu_paste(m, it)
             menu.append(p)
             if enabled_actions.c is None:
-                p.set_label(_("Paste rule here"))
+                p.label = _("Paste rule here")
             else:
-                p.set_label(_("Paste rule above"))
+                p.label = _("Paste rule above")
                 p2 = self._menu_paste(m, it, below=True)
-                p2.set_label(_("Paste rule below"))
+                p2.label = _("Paste rule below")
                 menu.append(p2)
         elif enabled_actions.insert_root and isinstance(_rule_component_clipboard, diversion.Rule):
             p = self._menu_paste(m, m.iter_nth_child(it, 0))
-            p.set_label(_("Paste rule"))
+            p.label = _("Paste rule")
             menu.append(p)
-        if menu.get_children() and enabled_actions.delete:
-            menu.append(Gtk.SeparatorMenuItem(visible=True))
+        if menu and enabled_actions.delete:
+            menu.append(None)
         if enabled_actions.delete:
             menu.append(self._menu_delete(m, it))
         return menu
@@ -310,21 +333,21 @@ class ActionMenu:
             ins = self._menu_insert(m, it)
             items.append(ins)
             if enabled_actions.c is None:  # just a placeholder
-                ins.set_label(_("Insert here"))
+                ins.label = _("Insert here")
             else:
-                ins.set_label(_("Insert above"))
+                ins.label = _("Insert above")
                 ins2 = self._menu_insert(m, it, below=True)
-                ins2.set_label(_("Insert below"))
+                ins2.label = _("Insert below")
                 items.append(ins2)
         elif enabled_actions.insert_only_rule:
             ins = self._menu_create_rule(m, it)
             items.append(ins)
             if enabled_actions.c is None:
-                ins.set_label(_("Insert new rule here"))
+                ins.label = _("Insert new rule here")
             else:
-                ins.set_label(_("Insert new rule above"))
+                ins.label = _("Insert new rule above")
                 ins2 = self._menu_create_rule(m, it, below=True)
-                ins2.set_label(_("Insert new rule below"))
+                ins2.label = _("Insert new rule below")
                 items.append(ins2)
         elif enabled_actions.insert_root:
             ins = self._menu_create_rule(m, m.iter_nth_child(it, 0))
@@ -351,9 +374,9 @@ class ActionMenu:
         self._on_update()
 
     def _menu_flatten(self, m, it):
-        menu_flatten = Gtk.MenuItem(_("Flatten"))
-        menu_flatten.connect(GtkSignal.ACTIVATE.value, self.menu_do_flatten, m, it)
-        menu_flatten.show()
+        menu_flatten = RuleMenuItem(_("Flatten"))
+        menu_flatten.activate = partial(self.menu_do_flatten, None, m, it)
+
         return menu_flatten
 
     def _menu_do_insert(self, _mitem, m, it, new_c, below=False):
@@ -425,29 +448,29 @@ class ActionMenu:
         def build(spec):
             if isinstance(spec, list):  # has sub-menu
                 label, children = spec
-                item = Gtk.MenuItem(label)
-                submenu = Gtk.Menu()
-                item.set_submenu(submenu)
+                item = RuleMenuItem(label)
+                submenu = []
+                item.submenu = submenu
                 for child in children:
                     submenu.append(build(child))
                 return item
             elif isinstance(spec, tuple):  # has click action
                 label, feature, *args = spec
-                item = Gtk.MenuItem(label)
+                item = RuleMenuItem(label)
                 args = [a.copy() if isinstance(a, list) else a for a in args]
-                item.connect(GtkSignal.ACTIVATE.value, self._menu_do_insert_new, m, it, feature, *args, below)
+                item.activate = partial(self._menu_do_insert_new, None, m, it, feature, *args, below)
                 return item
             else:
                 return None
 
         menu_insert = build(elements)
-        menu_insert.show_all()
+
         return menu_insert
 
-    def _menu_create_rule(self, m, it, below=False) -> Gtk.MenuItem:
-        menu_create_rule = Gtk.MenuItem(_("Insert new rule"))
-        menu_create_rule.connect(GtkSignal.ACTIVATE.value, self._menu_do_insert_new, m, it, diversion.Rule, [], below)
-        menu_create_rule.show()
+    def _menu_create_rule(self, m, it, below=False) -> RuleMenuItem:
+        menu_create_rule = RuleMenuItem(_("Insert new rule"))
+        menu_create_rule.activate = partial(self._menu_do_insert_new, None, m, it, diversion.Rule, [], below)
+
         return menu_create_rule
 
     def menu_do_delete(self, _mitem, m, it):
@@ -464,10 +487,10 @@ class ActionMenu:
         self._on_update()
         return c
 
-    def _menu_delete(self, m, it) -> Gtk.MenuItem:
-        menu_delete = Gtk.MenuItem(_("Delete"))
-        menu_delete.connect(GtkSignal.ACTIVATE.value, self.menu_do_delete, m, it)
-        menu_delete.show()
+    def _menu_delete(self, m, it) -> RuleMenuItem:
+        menu_delete = RuleMenuItem(_("Delete"))
+        menu_delete.activate = partial(self.menu_do_delete, None, m, it)
+
         return menu_delete
 
     def menu_do_negate(self, _mitem, m, it):
@@ -486,10 +509,10 @@ class ActionMenu:
             self.menu_do_delete(_mitem, m, m.iter_nth_child(parent_it, idx))
         self._on_update()
 
-    def _menu_negate(self, m, it) -> Gtk.MenuItem:
-        menu_negate = Gtk.MenuItem(_("Negate"))
-        menu_negate.connect(GtkSignal.ACTIVATE.value, self.menu_do_negate, m, it)
-        menu_negate.show()
+    def _menu_negate(self, m, it) -> RuleMenuItem:
+        menu_negate = RuleMenuItem(_("Negate"))
+        menu_negate.activate = partial(self.menu_do_negate, None, m, it)
+
         return menu_negate
 
     def menu_do_wrap(self, _mitem, m, it, cls):
@@ -510,23 +533,23 @@ class ActionMenu:
             self.menu_do_delete(_mitem, m, m.iter_nth_child(parent_it, idx))
         self._on_update()
 
-    def _menu_wrap(self, m, it) -> Gtk.MenuItem:
-        menu_wrap = Gtk.MenuItem(_("Wrap with"))
-        submenu_wrap = Gtk.Menu()
-        menu_sub_rule = Gtk.MenuItem(_("Sub-rule"))
-        menu_and = Gtk.MenuItem(_("And"))
-        menu_or = Gtk.MenuItem(_("Or"))
-        menu_sub_rule.connect(GtkSignal.ACTIVATE.value, self.menu_do_wrap, m, it, diversion.Rule)
-        menu_and.connect(GtkSignal.ACTIVATE.value, self.menu_do_wrap, m, it, diversion.And)
-        menu_or.connect(GtkSignal.ACTIVATE.value, self.menu_do_wrap, m, it, diversion.Or)
+    def _menu_wrap(self, m, it) -> RuleMenuItem:
+        menu_wrap = RuleMenuItem(_("Wrap with"))
+        submenu_wrap = []
+        menu_sub_rule = RuleMenuItem(_("Sub-rule"))
+        menu_and = RuleMenuItem(_("And"))
+        menu_or = RuleMenuItem(_("Or"))
+        menu_sub_rule.activate = partial(self.menu_do_wrap, None, m, it, diversion.Rule)
+        menu_and.activate = partial(self.menu_do_wrap, None, m, it, diversion.And)
+        menu_or.activate = partial(self.menu_do_wrap, None, m, it, diversion.Or)
         submenu_wrap.append(menu_sub_rule)
         submenu_wrap.append(menu_and)
         submenu_wrap.append(menu_or)
-        menu_wrap.set_submenu(submenu_wrap)
-        menu_wrap.show_all()
+        menu_wrap.submenu = submenu_wrap
+
         return menu_wrap
 
-    def menu_do_copy(self, _mitem: Gtk.MenuItem, m: Gtk.TreeStore, it: Gtk.TreeIter):
+    def menu_do_copy(self, _mitem: RuleMenuItem, m: Gtk.TreeStore, it: Gtk.TreeIter):
         global _rule_component_clipboard
 
         wrapped = m[it][0]
@@ -541,9 +564,9 @@ class ActionMenu:
         _rule_component_clipboard = c
 
     def _menu_cut(self, m, it):
-        menu_cut = Gtk.MenuItem(_("Cut"))
-        menu_cut.connect(GtkSignal.ACTIVATE.value, self.menu_do_cut, m, it)
-        menu_cut.show()
+        menu_cut = RuleMenuItem(_("Cut"))
+        menu_cut.activate = partial(self.menu_do_cut, None, m, it)
+
         return menu_cut
 
     def menu_do_paste(self, _mitem, m, it, below=False):
@@ -557,30 +580,31 @@ class ActionMenu:
             self._on_update()
 
     def _menu_paste(self, m, it, below=False):
-        menu_paste = Gtk.MenuItem(_("Paste"))
-        menu_paste.connect(GtkSignal.ACTIVATE.value, self.menu_do_paste, m, it, below)
-        menu_paste.show()
+        menu_paste = RuleMenuItem(_("Paste"))
+        menu_paste.activate = partial(self.menu_do_paste, None, m, it, below)
+
         return menu_paste
 
     def _menu_copy(self, m, it):
-        menu_copy = Gtk.MenuItem(_("Copy"))
-        menu_copy.connect(GtkSignal.ACTIVATE.value, self.menu_do_copy, m, it)
-        menu_copy.show()
+        menu_copy = RuleMenuItem(_("Copy"))
+        menu_copy.activate = partial(self.menu_do_copy, None, m, it)
+
         return menu_copy
 
 
 class DiversionDialog:
     def __init__(self, action_menu):
-        window = Gtk.Window()
+        window = Adw.Window()
         window.set_title(_("Solaar Rule Editor"))
-        window.connect(GtkSignal.DELETE_EVENT.value, self._closing)
+        window.connect("close-request", self._closing)
         split = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         window.set_default_size(800, 620)
 
         self.top_panel, self.view = self._create_top_panel()
         for col in self._create_view_columns():
             self.view.append_column(col)
-        split.pack1(self.top_panel, True, False)
+        split.set_start_child(self.top_panel)
+        split.set_shrink_start_child(False)
 
         self._action_menu = action_menu(
             window,
@@ -603,28 +627,28 @@ class DiversionDialog:
         )
         editor = Gtk.ScrolledWindow()
         self.editor = editor
-        editor.set_no_show_all(True)
+        editor.set_visible(False)
         editor.set_min_content_height(100)
         self.selected_rule_edit_panel.set_margin_top(12)
         self.selected_rule_edit_panel.set_margin_bottom(12)
-        editor.add(self.selected_rule_edit_panel)
-        split.pack2(editor, False, False)
+        editor.set_child(self.selected_rule_edit_panel)
+        split.set_end_child(editor)
+        split.set_resize_end_child(False)
+        split.set_shrink_end_child(False)
         split.set_position(380)
 
         self.model = self._create_model()
         self.view.set_model(self.model)
         self.view.expand_all()
 
-        window.add(split)
-        header = Gtk.HeaderBar(title=window.get_title(), show_close_button=True)
+        toolbar = Adw.ToolbarView(content=split)
+        window.set_content(toolbar)
+        header = Adw.HeaderBar()
         actions = Gtk.Button(label=_("Rule actions"))
 
         def show_actions(button):
             menu = self._action_menu.selection_menu()
-            if menu.get_children():
-                menu.attach_to_widget(button, None)
-                menu.connect("selection-done", lambda closed: closed.destroy())
-                menu.popup_at_widget(button, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, Gtk.get_current_event())
+            _popup_actions(menu, button)
 
         actions.connect("clicked", show_actions)
         selection = self.view.get_selection()
@@ -632,48 +656,44 @@ class DiversionDialog:
         header.pack_start(actions)
         header.pack_end(self.save_btn)
         header.pack_end(self.discard_btn)
-        window.set_titlebar(header)
-
-        geometry = Gdk.Geometry()
-        geometry.min_width = 480
-        geometry.min_height = 400
-        window.set_geometry_hints(None, geometry, Gdk.WindowHints.MIN_SIZE)
-        window.set_position(Gtk.WindowPosition.CENTER)
-
-        window.show_all()
+        toolbar.add_top_bar(header)
+        window.set_size_request(440, 350)
         self.view.set_cursor(Gtk.TreePath.new_first())
-
-        window.connect(GtkSignal.DELETE_EVENT.value, lambda w, e: w.hide_on_delete() or True)
-
-        style = window.get_style_context()
-        style.add_class("solaar")
+        window.add_css_class("solaar")
         self.window = window
         self._editing_component = None
 
-    def _closing(self, window: Gtk.Window, e: Gdk.Event):
-        if self.dirty:
-            dialog = _create_close_dialog(window)
-            response = dialog.run()
-            dialog.destroy()
-            if response == Gtk.ResponseType.NO:
+    def _closing(self, window):
+        if not self.dirty:
+            window.hide()
+            return True
+        dialog = Adw.AlertDialog(heading=_("Make changes permanent?"))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("discard", _("Discard changes"))
+        dialog.add_response("save", _("Save changes"))
+        dialog.set_default_response("save")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def respond(_dialog, response):
+            if response == "discard":
                 self._reload_yaml_file()
                 window.hide()
-            elif response == Gtk.ResponseType.YES:
+            elif response == "save":
                 self._save_yaml_file()
-                if self.dirty:
-                    return True
-                window.hide()
-            else:
-                # don't close
-                return True
-        else:
-            window.hide()
+                if not self.dirty:
+                    window.hide()
+
+        dialog.connect("response", respond)
+        dialog.present(window)
+        return True
 
     def _reload_yaml_file(self):
         self.discard_btn.set_sensitive(False)
         self.save_btn.set_sensitive(False)
         self.dirty = False
-        for c in self.selected_rule_edit_panel.get_children():
+        for c in children(self.selected_rule_edit_panel):
             self.selected_rule_edit_panel.remove(c)
         diversion.load_config_rule_file()
         self.model = self._create_model()
@@ -686,13 +706,9 @@ class DiversionDialog:
             self.save_btn.set_sensitive(False)
             self.discard_btn.set_sensitive(False)
         else:
-            dialog = Gtk.MessageDialog(
-                transient_for=self.window, modal=True, message_type=Gtk.MessageType.ERROR,
-                buttons=Gtk.ButtonsType.CLOSE, text=_("Could not save rules"),
-            )
-            dialog.format_secondary_text(diversion._file_path)
-            dialog.run()
-            dialog.destroy()
+            dialog = Adw.AlertDialog(heading=_("Could not save rules"), body=str(diversion._file_path))
+            dialog.add_response("close", _("Close"))
+            dialog.present(self.window)
 
     def _create_top_panel(self):
         sw = Gtk.ScrolledWindow()
@@ -702,15 +718,20 @@ class DiversionDialog:
         view.set_enable_tree_lines(True)
         view.set_reorderable(False)
 
-        view.connect(GtkSignal.KEY_PRESS_EVENT.value, self._event_key_pressed)
-        view.connect(GtkSignal.BUTTON_RELEASE_EVENT.value, self._event_button_released)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._event_key_pressed)
+        view.add_controller(keys)
+        click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+        click.connect("pressed", self._context_menu)
+        view.add_controller(click)
         view.get_selection().connect(GtkSignal.CHANGED.value, self._selection_changed)
-        sw.add(view)
+        sw.set_child(view)
         sw.set_min_content_height(140)
-        view.get_style_context().add_class("solaar-rules-list")
+        view.add_css_class("solaar-rules-list")
         self.save_btn = Gtk.Button(label=_("Save changes"), sensitive=False)
-        self.save_btn.get_style_context().add_class("suggested-action")
-        self.discard_btn = Gtk.Button.new_from_icon_name("edit-undo-symbolic", Gtk.IconSize.BUTTON)
+        self.save_btn.add_css_class("suggested-action")
+        self.discard_btn = Gtk.Button.new_from_icon_name("edit-undo-symbolic")
         self.discard_btn.set_tooltip_text(_("Discard changes"))
         self.discard_btn.set_sensitive(False)
         self.save_btn.connect(GtkSignal.CLICKED.value, lambda *_args: self._save_yaml_file())
@@ -733,7 +754,7 @@ class DiversionDialog:
         col2 = Gtk.TreeViewColumn("Summary")
         col2.pack_start(cell2, True)
         col2.set_cell_data_func(cell2, lambda _c, c, m, it, _d: c.set_property("text", m.get_value(it, 0).display_right()))
-        col2.set_cell_data_func(
+        col1.set_cell_data_func(
             cell_icon, lambda _c, c, m, it, _d: c.set_property("icon-name", m.get_value(it, 0).display_icon())
         )
         return col1, col2
@@ -755,12 +776,12 @@ class DiversionDialog:
         self._editing_component = component
         self.ui[type(component)].show(component, wrapped.editable)
         self.selected_rule_edit_panel.set_sensitive(wrapped.editable)
-        if component is not None and self.selected_rule_edit_panel.get_children():
+        if component is not None and self.selected_rule_edit_panel.get_first_child():
             self.selected_rule_edit_panel.show()
             self.editor.get_child().show()
             self.editor.show()
 
-    def _event_key_pressed(self, v, e):
+    def _event_key_pressed(self, controller, keyval, _keycode, modifiers):
         """
         Shortcuts:
             Ctrl + I                insert component
@@ -776,24 +797,25 @@ class DiversionDialog:
             *                       flatten
             Ctrl + S                save changes
         """
-        state = e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
+        v = controller.get_widget()
+        state = modifiers & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
         m, it = v.get_selection().get_selected()
         if it is None:
             return
         enabled_actions = allowed_actions(m, it)
         if state & Gdk.ModifierType.CONTROL_MASK:
-            if enabled_actions.delete and e.keyval in [Gdk.KEY_x, Gdk.KEY_X]:
+            if enabled_actions.delete and keyval in [Gdk.KEY_x, Gdk.KEY_X]:
                 self._action_menu.menu_do_cut(None, m, it)
-            elif enabled_actions.copy and e.keyval in [Gdk.KEY_c, Gdk.KEY_C] and enabled_actions.c is not None:
+            elif enabled_actions.copy and keyval in [Gdk.KEY_c, Gdk.KEY_C] and enabled_actions.c is not None:
                 self._action_menu.menu_do_copy(None, m, it)
-            elif enabled_actions.insert and _rule_component_clipboard is not None and e.keyval in [Gdk.KEY_v, Gdk.KEY_V]:
+            elif enabled_actions.insert and _rule_component_clipboard is not None and keyval in [Gdk.KEY_v, Gdk.KEY_V]:
                 self._action_menu.menu_do_paste(
                     None, m, it, below=enabled_actions.c is not None and not (state & Gdk.ModifierType.SHIFT_MASK)
                 )
             elif (
                 enabled_actions.insert_only_rule
                 and isinstance(_rule_component_clipboard, diversion.Rule)
-                and e.keyval in [Gdk.KEY_v, Gdk.KEY_V]
+                and keyval in [Gdk.KEY_v, Gdk.KEY_V]
             ):
                 self._action_menu.menu_do_paste(
                     None, m, it, below=enabled_actions.c is not None and not (state & Gdk.ModifierType.SHIFT_MASK)
@@ -801,42 +823,47 @@ class DiversionDialog:
             elif (
                 enabled_actions.insert_root
                 and isinstance(_rule_component_clipboard, diversion.Rule)
-                and e.keyval in [Gdk.KEY_v, Gdk.KEY_V]
+                and keyval in [Gdk.KEY_v, Gdk.KEY_V]
             ):
                 self._action_menu.menu_do_paste(None, m, m.iter_nth_child(it, 0))
-            elif enabled_actions.delete and e.keyval in [Gdk.KEY_KP_Delete, Gdk.KEY_Delete]:
+            elif enabled_actions.delete and keyval in [Gdk.KEY_KP_Delete, Gdk.KEY_Delete]:
                 self._action_menu.menu_do_delete(None, m, it)
-            elif (enabled_actions.insert or enabled_actions.insert_only_rule or enabled_actions.insert_root) and e.keyval in [
+            elif (enabled_actions.insert or enabled_actions.insert_only_rule or enabled_actions.insert_root) and keyval in [
                 Gdk.KEY_i,
                 Gdk.KEY_I,
             ]:
-                menu = Gtk.Menu()
+                menu = []
                 for item in self._action_menu.get_insert_menus(
                     m,
                     it,
                     enabled_actions,
                 ):
                     menu.append(item)
-                menu.show_all()
                 rect = self.view.get_cell_area(m.get_path(it), self.view.get_column(1))
-                menu.popup_at_rect(self.window.get_window(), rect, Gdk.Gravity.WEST, Gdk.Gravity.CENTER, e)
-            elif self.dirty and e.keyval in [Gdk.KEY_s, Gdk.KEY_S]:
+                _popup_actions(menu, self.view, rect)
+            elif self.dirty and keyval in [Gdk.KEY_s, Gdk.KEY_S]:
                 self._save_yaml_file()
         else:
             if enabled_actions.wrap:
-                if e.keyval == Gdk.KEY_exclam:
+                if keyval == Gdk.KEY_exclam:
                     self._action_menu.menu_do_negate(None, m, it)
-                elif e.keyval == Gdk.KEY_ampersand:
+                elif keyval == Gdk.KEY_ampersand:
                     self._action_menu.menu_do_wrap(None, m, it, diversion.And)
-                elif e.keyval == Gdk.KEY_bar:
+                elif keyval == Gdk.KEY_bar:
                     self._action_menu.menu_do_wrap(None, m, it, diversion.Or)
-                elif e.keyval in [Gdk.KEY_r, Gdk.KEY_R] and (state & Gdk.ModifierType.SHIFT_MASK):
+                elif keyval in [Gdk.KEY_r, Gdk.KEY_R] and (state & Gdk.ModifierType.SHIFT_MASK):
                     self._action_menu.menu_do_wrap(None, m, it, diversion.Rule)
-            if enabled_actions.flatten and e.keyval in [Gdk.KEY_asterisk, Gdk.KEY_KP_Multiply]:
+            if enabled_actions.flatten and keyval in [Gdk.KEY_asterisk, Gdk.KEY_KP_Multiply]:
                 self._action_menu.menu_do_flatten(None, m, it)
 
-    def _event_button_released(self, v, e):
-        self._action_menu.create_menu_event_button_released(v, e)
+    def _context_menu(self, click, _count, x, y):
+        view = click.get_widget()
+        cell = view.get_path_at_pos(int(x), int(y))
+        if cell:
+            view.set_cursor(cell[0])
+            rect = Gdk.Rectangle()
+            rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
+            _popup_actions(self._action_menu.selection_menu(), view, rect)
 
     def update_devices(self):
         for rc in self.ui.values():
@@ -1262,7 +1289,7 @@ class SetValueControlKinds(Enum):
     CHOICE = "choice"
 
 
-class SetValueControl(Gtk.HBox):
+class SetValueControl(Gtk.Box):
     def __init__(self, on_change, *args, accept_toggle=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.on_change = on_change
@@ -1284,12 +1311,12 @@ class SetValueControl(Gtk.HBox):
         self.sub_key_widget = SmartComboBox([])
         self.sub_key_widget.connect(GtkSignal.CHANGED.value, self._changed)
         self.unsupported_label = Gtk.Label(label=_("Unsupported setting"))
-        self.pack_start(self.sub_key_widget, False, False, 0)
+        pack(self, self.sub_key_widget)
         self.sub_key_widget.set_hexpand(False)
         self.sub_key_widget.set_size_request(120, 0)
         self.sub_key_widget.hide()
         for w in [self.toggle_widget, self.range_widget, self.choice_widget, self.unsupported_label]:
-            self.pack_end(w, True, True, 0)
+            pack(self, w, True, end=True)
             w.hide()
         self.unsupp_value = None
         self.current_kind: Optional[SetValueControlKinds] = None
@@ -1314,7 +1341,7 @@ class SetValueControl(Gtk.HBox):
             self.on_change(value)
 
     def _hide_all(self):
-        for w in self.get_children():
+        for w in children(self):
             w.hide()
 
     def get_value(self):

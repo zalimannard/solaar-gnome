@@ -16,6 +16,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from solaar.ui.widgets import check_group
 from gi.repository import Gtk
 from logitech_receiver import diversion
 from logitech_receiver.diversion import Key
@@ -247,10 +248,10 @@ class KeyUI(ConditionUI):
         self.key_field.set_size_request(600, 0)
         self.key_field.connect(GtkSignal.CHANGED.value, self._on_update)
         self.widgets[self.key_field] = (0, 1, 2, 1)
-        self.action_pressed_radio = Gtk.RadioButton.new_with_label_from_widget(None, _("Key down"))
+        self.action_pressed_radio = check_group(None, _("Key down"))
         self.action_pressed_radio.connect(GtkSignal.TOGGLED.value, self._on_update, Key.DOWN)
         self.widgets[self.action_pressed_radio] = (2, 1, 1, 1)
-        self.action_released_radio = Gtk.RadioButton.new_with_label_from_widget(self.action_pressed_radio, _("Key up"))
+        self.action_released_radio = check_group(self.action_pressed_radio, _("Key up"))
         self.action_released_radio.connect(GtkSignal.TOGGLED.value, self._on_update, Key.UP)
         self.widgets[self.action_released_radio] = (3, 1, 1, 1)
 
@@ -593,7 +594,7 @@ class MouseGestureUI(ConditionUI):
             field = self.fields[i]
             with self.ignore_changes():
                 field.get_child().set_text(component.movements[i])
-            field.show_all()
+            field.set_visible(True)
             self.del_btns[i].show()
         for i in range(n, len(self.fields)):
             self.fields[i].hide()

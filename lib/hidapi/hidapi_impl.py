@@ -43,7 +43,7 @@ LOGITECH_VENDOR_ID = 0x046D
 if typing.TYPE_CHECKING:
     import gi
 
-    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gdk", "4.0")
     from gi.repository import GLib  # NOQA: E402
 
 logger = logging.getLogger(__name__)

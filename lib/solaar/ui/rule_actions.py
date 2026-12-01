@@ -16,6 +16,7 @@
 from enum import Enum
 from shlex import quote as shlex_quote
 
+from solaar.ui.widgets import check_group
 from gi.repository import Gtk
 from logitech_receiver import diversion
 from logitech_receiver.diversion import CLICK
@@ -60,13 +61,13 @@ class KeyPressUI(ActionUI):
         self.add_btn = Gtk.Button(label=_("Add key"), halign=Gtk.Align.CENTER, valign=Gtk.Align.END, hexpand=True)
         self.add_btn.connect(GtkSignal.CLICKED.value, self._clicked_add)
         self.widgets[self.add_btn] = (1, 1, 1, 1)
-        self.action_clicked_radio = Gtk.RadioButton.new_with_label_from_widget(None, _("Click"))
+        self.action_clicked_radio = check_group(None, _("Click"))
         self.action_clicked_radio.connect(GtkSignal.TOGGLED.value, self._on_update, CLICK)
         self.widgets[self.action_clicked_radio] = (0, 3, 1, 1)
-        self.action_pressed_radio = Gtk.RadioButton.new_with_label_from_widget(self.action_clicked_radio, _("Depress"))
+        self.action_pressed_radio = check_group(self.action_clicked_radio, _("Depress"))
         self.action_pressed_radio.connect(GtkSignal.TOGGLED.value, self._on_update, DEPRESS)
         self.widgets[self.action_pressed_radio] = (1, 3, 1, 1)
-        self.action_released_radio = Gtk.RadioButton.new_with_label_from_widget(self.action_pressed_radio, _("Release"))
+        self.action_released_radio = check_group(self.action_pressed_radio, _("Release"))
         self.action_released_radio.connect(GtkSignal.TOGGLED.value, self._on_update, RELEASE)
         self.widgets[self.action_released_radio] = (2, 3, 1, 1)
 
@@ -121,7 +122,7 @@ class KeyPressUI(ActionUI):
             field_entry = self.fields[i]
             with self.ignore_changes():
                 field_entry.set_text(component.key_names[i])
-            field_entry.show_all()
+            field_entry.set_visible(True)
             self.del_btns[i].show()
         for i in range(n, len(self.fields)):
             self.fields[i].hide()

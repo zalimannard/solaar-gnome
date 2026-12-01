@@ -17,7 +17,6 @@
 
 import logging
 
-from enum import Enum
 from enum import IntEnum
 
 import gi
@@ -29,6 +28,7 @@ from logitech_receiver.common import NamedInt
 
 from solaar import NAME
 from solaar.i18n import _
+from solaar.ui.widgets import margins, pack
 from solaar.i18n import ngettext
 
 from . import action
@@ -38,27 +38,15 @@ from . import icons
 from .about import about
 from .common import ui_async
 
-gi.require_version("Gdk", "3.0")
-gi.require_version("Handy", "1")
-from gi.repository import Gdk  # NOQA: E402
+gi.require_version("Gdk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Gio  # NOQA: E402
 from gi.repository import GLib  # NOQA: E402
-from gi.repository import Handy  # NOQA: E402
+from gi.repository import Adw  # NOQA: E402
 from gi.repository import Gtk  # NOQA: E402
 from gi.repository import Pango  # NOQA: E402
 
 logger = logging.getLogger(__name__)
-
-_SMALL_BUTTON_ICON_SIZE = Gtk.IconSize.MENU
-_NORMAL_BUTTON_ICON_SIZE = Gtk.IconSize.BUTTON
-_TREE_ICON_SIZE = Gtk.IconSize.BUTTON
-_INFO_ICON_SIZE = Gtk.IconSize.LARGE_TOOLBAR
-_DEVICE_ICON_SIZE = Gtk.IconSize.DND
-try:
-    gi.check_version("3.7.4")
-    _CAN_SET_ROW_NONE = None
-except (ValueError, AttributeError):
-    _CAN_SET_ROW_NONE = ""
-
 
 class Column(IntEnum):
     """Columns of tree model."""
@@ -74,52 +62,27 @@ class Column(IntEnum):
 
 
 _COLUMN_TYPES = (str, int, bool, str, str, str, str, TYPE_PYOBJECT)
-_TREE_SEPATATOR = (None, 0, False, None, None, None, None, None)
-assert len(_TREE_SEPATATOR) == len(_COLUMN_TYPES)
 assert len(_COLUMN_TYPES) == len(Column)
-
-
-class GtkSignal(Enum):
-    CHANGED = "changed"
-    CLICKED = "clicked"
-    DELETE_EVENT = "delete-event"
-
-
-def _new_button(label, icon_name=None, icon_size=_NORMAL_BUTTON_ICON_SIZE, tooltip=None, toggle=False, clicked=None):
-    b = Gtk.ToggleButton() if toggle else Gtk.Button()
-    c = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 5)
-    if icon_name:
-        c.pack_start(Gtk.Image.new_from_icon_name(icon_name, icon_size), True, True, 0)
-    if label:
-        c.pack_start(Gtk.Label(label=label), True, True, 0)
-    b.add(c)
-    if clicked is not None:
-        b.connect(GtkSignal.CLICKED.value, clicked)
-    if tooltip:
-        b.set_tooltip_text(tooltip)
-    if not label and icon_size < _NORMAL_BUTTON_ICON_SIZE:
-        b.set_relief(Gtk.ReliefStyle.NONE)
-        b.set_focus_on_click(False)
-    return b
 
 
 def _create_receiver_panel():
     p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 4)
 
-    p._count = Gtk.Label(xalign=0, wrap=True, margin=16)
+    p._count = Gtk.Label(xalign=0, wrap=True)
+    margins(p._count, 16)
     card = Gtk.Box()
-    card.get_style_context().add_class("solaar-card")
-    card.add(p._count)
-    p.pack_start(card, False, False, 0)
+    card.add_css_class("solaar-card")
+    card.append(p._count)
+    pack(p, card)
 
     p._scanning = Gtk.Label(label=_("Scanning") + "...")
     p._spinner = Gtk.Spinner()
 
     bp = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 8)
-    bp.pack_start(Gtk.Label(label=" "), True, True, 0)
-    bp.pack_start(p._scanning, False, False, 0)
-    bp.pack_end(p._spinner, False, False, 0)
-    p.pack_end(bp, False, False, 0)
+    pack(bp, Gtk.Label(label=" "), True)
+    pack(bp, p._scanning)
+    pack(bp, p._spinner, end=True)
+    pack(p, bp, end=True)
 
     return p
 
@@ -127,70 +90,43 @@ def _create_receiver_panel():
 def _create_device_panel():
     p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 16)
     status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    status.get_style_context().add_class("solaar-card")
-    p.pack_start(status, False, False, 0)
+    status.add_css_class("solaar-card")
+    pack(p, status)
 
     def _status_line(label_text):
         b = Gtk.Box.new(Gtk.Orientation.HORIZONTAL, 8)
-        b.get_style_context().add_class("solaar-row")
+        b.add_css_class("solaar-row")
 
         b._label = Gtk.Label(label=label_text, xalign=0)
-        b.pack_start(b._label, True, True, 0)
+        pack(b, b._label, True)
 
         b._icon = Gtk.Image()
-        b.pack_start(b._icon, False, False, 0)
+        pack(b, b._icon)
 
         b._text = Gtk.Label(xalign=1, wrap=True)
-        b.pack_start(b._text, False, False, 0)
+        pack(b, b._text)
 
         return b
 
     p._battery = _status_line(_("Battery"))
-    status.pack_start(p._battery, False, False, 0)
+    pack(status, p._battery)
 
     p._secure = _status_line(_("Wireless Link"))
-    p._secure._icon.set_from_icon_name("dialog-warning-symbolic", _INFO_ICON_SIZE)
-    status.pack_start(p._secure, False, False, 0)
+    p._secure._icon.set_from_icon_name("dialog-warning-symbolic")
+    pack(status, p._secure)
 
     p._lux = _status_line(_("Lighting"))
-    status.pack_start(p._lux, False, False, 0)
+    pack(status, p._lux)
 
     p.status = status
     p._config = config_panel.create()
-    p.pack_end(p._config, True, True, 0)
-
-    return p
-
-
-def _create_details_panel():
-    p = Gtk.ScrolledWindow()
-    p.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-    p.set_max_content_height(190)
-    p.set_propagate_natural_height(True)
-    p.get_style_context().add_class("solaar-card")
-
-    p._text = Gtk.Label(xalign=0, margin=12)
-    p._text.set_selectable(True)
-    p.add(p._text)
+    pack(p, p._config, True, end=True)
 
     return p
 
 
 def _create_buttons_box():
-    bb = Gtk.HButtonBox()
-    bb.set_layout(Gtk.ButtonBoxStyle.END)
-
-    bb._details = _new_button(
-        _("Technical details"),
-        "document-properties-symbolic",
-        _SMALL_BUTTON_ICON_SIZE,
-        tooltip=_("Show Technical Details"),
-        toggle=True,
-        clicked=_update_details,
-    )
-    bb.add(bb._details)
-    bb.set_child_secondary(bb._details, True)
-    bb.set_child_non_homogeneous(bb._details, True)
+    bb = Gtk.Box(spacing=8, halign=Gtk.Align.END)
 
     def _pair_new_device(trigger):
         assert _find_selected_device_id() is not None
@@ -200,9 +136,10 @@ def _create_buttons_box():
         assert receiver.kind is None
         action.pair(_window, receiver)
 
-    bb._pair = _new_button(_("Pair new device"), "list-add-symbolic", clicked=_pair_new_device)
-    bb._pair.get_style_context().add_class("suggested-action")
-    bb.add(bb._pair)
+    bb._pair = Gtk.Button(label=_("Pair new device"))
+    bb._pair.connect("clicked", _pair_new_device)
+    bb._pair.add_css_class("suggested-action")
+    bb.append(bb._pair)
 
     def _unpair_current_device(trigger):
         assert _find_selected_device_id() is not None
@@ -211,22 +148,23 @@ def _create_buttons_box():
         assert device.kind is not None
         action.unpair(_window, device)
 
-    bb._unpair = _new_button(_("Unpair"), "edit-delete-symbolic", clicked=_unpair_current_device)
-    bb.add(bb._unpair)
+    bb._unpair = Gtk.Button(label=_("Unpair"))
+    bb._unpair.connect("clicked", _unpair_current_device)
+    bb.append(bb._unpair)
 
     return bb
 
 
 def _create_empty_panel():
     p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.CENTER)
-    icon = Gtk.Image.new_from_icon_name("input-mouse-symbolic", Gtk.IconSize.DIALOG)
+    icon = Gtk.Image.new_from_icon_name("input-mouse-symbolic")
     icon.set_pixel_size(64)
-    icon.get_style_context().add_class("dim-label")
+    icon.add_css_class("dim-label")
     label = Gtk.Label(label=_("No supported device found"))
     p.label = label
-    label.get_style_context().add_class("solaar-title")
-    p.pack_start(icon, False, False, 0)
-    p.pack_start(label, False, False, 0)
+    label.add_css_class("solaar-title")
+    pack(p, icon)
+    pack(p, label)
     return p
 
 
@@ -234,215 +172,138 @@ def _create_info_panel():
     p = Gtk.Box.new(Gtk.Orientation.VERTICAL, 16)
 
     p._title = Gtk.Label(xalign=0, wrap=True)
-    p._title.get_style_context().add_class("solaar-title")
-    p._icon = Gtk.Image()
+    p._title.add_css_class("solaar-title")
+    p._icon = Gtk.Image(pixel_size=32)
 
     heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-    heading.pack_start(p._icon, False, False, 0)
-    heading.pack_start(p._title, True, True, 0)
-    p.pack_start(heading, False, False, 0)
+    pack(heading, p._icon)
+    pack(heading, p._title, True)
+    p.details = Gtk.Button(icon_name="document-properties-symbolic", valign=Gtk.Align.CENTER)
+    p.details.add_css_class("flat")
+    p.details.set_tooltip_text(_("Technical details"))
+    p.details.update_property([Gtk.AccessibleProperty.LABEL], [_("Technical details")])
+    p.details.connect("clicked", _show_details)
+    heading.append(p.details)
+    pack(p, heading)
 
     p._receiver = _create_receiver_panel()
-    p.pack_start(p._receiver, True, True, 0)
+    pack(p, p._receiver, True)
 
     p._device = _create_device_panel()
-    p.pack_start(p._device, True, True, 0)
+    pack(p, p._device, True)
 
-    p.pack_start(_details, False, False, 0)
     p._buttons = _create_buttons_box()
-    p.pack_end(p._buttons, False, False, 0)
+    pack(p, p._buttons, end=True)
 
     return p
 
 
-def _create_tree(model):
-    tree = Gtk.TreeView()
-    tree.get_style_context().add_class("solaar-device-list")
-    tree.set_headers_visible(False)
-    tree.set_show_expanders(False)
-    tree.set_level_indentation(20)
-    tree.set_enable_tree_lines(False)
-    tree.set_reorderable(False)
-    tree.set_enable_search(False)
-    tree.set_model(model)
+class DeviceSidebar(Gtk.ListBox):
+    def __init__(self):
+        super().__init__(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=True)
+        self.add_css_class("navigation-sidebar")
+        self.rows = {}
 
-    def _is_separator(model, item, _ignore=None):
-        return model.get_value(item, Column.PATH) is None
+    def sync(self, model):
+        present = set()
 
-    tree.set_row_separator_func(_is_separator, None)
+        def update_row(store, path, item):
+            key = store.get_value(item, Column.PATH), store.get_value(item, Column.NUMBER)
+            present.add(key)
+            row = self.rows.get(key)
+            if row is None:
+                row = Gtk.ListBoxRow()
+                row.key = key
+                row.icon = Gtk.Image()
+                row.label = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+                row.status = Gtk.Label()
+                row.status.add_css_class("caption")
+                row.battery = Gtk.Image()
+                line = Gtk.Box(spacing=8, margin_start=12 if path.get_depth() > 1 else 0)
+                for child in (row.icon, row.label, row.status, row.battery):
+                    line.append(child)
+                row.set_child(line)
+                self.insert(row, len(present) - 1)
+                self.rows[key] = row
+            row.device = store.get_value(item, Column.DEVICE)
+            row.label.set_label(store.get_value(item, Column.NAME) or "")
+            row.icon.set_from_icon_name(store.get_value(item, Column.ICON))
+            row.status.set_label(store.get_value(item, Column.STATUS_TEXT) or "")
+            icon = store.get_value(item, Column.STATUS_ICON)
+            row.battery.set_from_icon_name(icon)
+            row.battery.set_visible(bool(icon))
+            line = row.get_child()
+            if store.get_value(item, Column.ACTIVE):
+                line.remove_css_class("dim-label")
+            else:
+                line.add_css_class("dim-label")
+            return False
 
-    icon_cell_renderer = Gtk.CellRendererPixbuf()
-    icon_cell_renderer.set_property("stock-size", _TREE_ICON_SIZE)
-    icon_column = Gtk.TreeViewColumn("Icon", icon_cell_renderer)
-    icon_column.add_attribute(icon_cell_renderer, "sensitive", Column.ACTIVE)
-    icon_column.add_attribute(icon_cell_renderer, "icon-name", Column.ICON)
-    tree.append_column(icon_column)
-
-    name_cell_renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
-    name_column = Gtk.TreeViewColumn("device name", name_cell_renderer)
-    name_column.add_attribute(name_cell_renderer, "sensitive", Column.ACTIVE)
-    name_column.add_attribute(name_cell_renderer, "text", Column.NAME)
-    name_column.set_expand(True)
-    tree.append_column(name_column)
-    tree.set_expander_column(name_column)
-
-    status_cell_renderer = Gtk.CellRendererText()
-    status_cell_renderer.set_property("scale", 0.85)
-    status_cell_renderer.set_property("xalign", 1)
-    status_column = Gtk.TreeViewColumn("status text", status_cell_renderer)
-    status_column.add_attribute(status_cell_renderer, "sensitive", Column.ACTIVE)
-    status_column.add_attribute(status_cell_renderer, "text", Column.STATUS_TEXT)
-    tree.append_column(status_column)
-
-    battery_cell_renderer = Gtk.CellRendererPixbuf()
-    battery_cell_renderer.set_property("stock-size", _TREE_ICON_SIZE)
-    battery_column = Gtk.TreeViewColumn("status icon", battery_cell_renderer)
-    battery_column.add_attribute(battery_cell_renderer, "sensitive", Column.ACTIVE)
-    battery_column.add_attribute(battery_cell_renderer, "icon-name", Column.STATUS_ICON)
-    tree.append_column(battery_column)
-
-    return tree
-
-
-def _create_window_layout():
-    assert _tree is not None
-    assert _details is not None
-    assert _info is not None
-    assert _empty is not None
-
-    assert _tree.get_selection().get_mode() == Gtk.SelectionMode.SINGLE
-    _tree.get_selection().connect(GtkSignal.CHANGED.value, _device_selected)
-
-    tree_scroll = Gtk.ScrolledWindow()
-    tree_scroll.add(_tree)
-    tree_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-    tree_scroll.set_shadow_type(Gtk.ShadowType.NONE)
-
-    sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-    sidebar.set_size_request(236, 0)
-    sidebar.get_style_context().add_class("solaar-sidebar")
-    heading = Gtk.Label(label=_("Devices"), xalign=0, margin_start=6, margin_top=6)
-    heading.get_style_context().add_class("solaar-section-title")
-    sidebar.pack_start(heading, False, False, 0)
-    sidebar.pack_start(tree_scroll, True, True, 0)
-
-    content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    content.get_style_context().add_class("solaar-content")
-    content.pack_start(_info, True, True, 0)
-    content.pack_start(_empty, True, True, 0)
-
-    clamp = Handy.Clamp(maximum_size=860, tightening_threshold=630, hexpand=True)
-    clamp.add(content)
-    panel = Handy.Leaflet(can_swipe_back=True)
-    panel.add(sidebar)
-    panel.add(clamp)
-    panel.set_visible_child(sidebar)
-    _tree.set_activate_on_single_click(True)
-    _tree.connect("row-activated", lambda *_args: panel.set_visible_child(clamp))
-    panel.show_all()
-
-    _details.set_visible(False)
-    _info.set_visible(False)
-    return panel
-
-
-def _create_header(panel):
-    header = Gtk.HeaderBar(title=NAME, show_close_button=True)
-    sidebar = panel.get_children()[0]
-    back = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
-    back.set_tooltip_text(_("Devices"))
-    back.set_no_show_all(True)
-    back.connect("clicked", lambda *_: panel.set_visible_child(sidebar))
-    header.pack_start(back)
-
-    def update_back(*_args):
-        back.set_visible(panel.get_folded() and panel.get_visible_child() != sidebar)
-
-    panel.connect("notify::folded", update_back)
-    panel.connect("notify::visible-child", update_back)
-    rules = Gtk.Button(label=_("Rule Editor"))
-    rules.connect(GtkSignal.CLICKED.value, lambda *_trigger: diversion_rules.show_window(_model))
-    header.pack_start(rules)
-
-    menu_items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
-    menu = Gtk.Popover()
-
-    def activate_menu_item(button, callback):
-        menu.popdown()
-        callback(button)
-
-    for label, callback in [(_("About %s") % NAME, about.show), (_("Quit %s") % NAME, destroy)]:
-        item = Gtk.ModelButton(text=label)
-        item.connect(GtkSignal.CLICKED.value, activate_menu_item, callback)
-        menu_items.add(item)
-    menu.add(menu_items)
-    menu_items.show_all()
-
-    button = Gtk.MenuButton()
-    button.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
-    button.set_popover(menu)
-    button.set_tooltip_text(_("Application menu"))
-    header.pack_end(button)
-    header.show_all()
-    return header
+        model.foreach(update_row)
+        for key in self.rows.keys() - present:
+            self.remove(self.rows.pop(key))
 
 
 def _create(delete_action):
-    window = Gtk.Window()
-    window.set_title(NAME)
-    window.set_default_size(920, 650)
-    window.set_role("status-window")
-    window.connect(GtkSignal.DELETE_EVENT.value, delete_action)
+    _tree.connect("row-selected", _device_selected)
+    tree_scroll = Gtk.ScrolledWindow(vexpand=True, child=_tree, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    sidebar = Adw.ToolbarView()
+    sidebar.add_top_bar(Adw.HeaderBar(title_widget=Adw.WindowTitle(title=_("Devices"))))
+    sidebar.set_content(tree_scroll)
+    content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    content.add_css_class("solaar-content")
+    content.append(_info)
+    content.append(_empty)
+    _info.set_vexpand(True)
+    _empty.set_vexpand(True)
+    _info.hide()
 
-    vbox = _create_window_layout()
-    window.set_titlebar(_create_header(vbox))
-    window.add(vbox)
-
-    geometry = Gdk.Geometry()
-    geometry.min_width = 360
-    geometry.min_height = 320
-    window.set_geometry_hints(vbox, geometry, Gdk.WindowHints.MIN_SIZE)
-    window.set_position(Gtk.WindowPosition.CENTER)
-
-    style = window.get_style_context()
-    style.add_class("solaar")
-
+    split = Adw.NavigationSplitView()
+    split.set_sidebar(Adw.NavigationPage.new(sidebar, _("Devices")))
+    toolbar = Adw.ToolbarView()
+    header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=NAME))
+    rules = Gtk.Button(label=_("Rule Editor"))
+    rules.connect("clicked", lambda *_: diversion_rules.show_window(_model))
+    header.pack_start(rules)
+    menu = Gio.Menu()
+    window = Adw.Window(title=NAME, default_width=920, default_height=650)
+    group = Gio.SimpleActionGroup()
+    for name, label, callback in [("about", _("About %s") % NAME, about.show), ("quit", _("Quit %s") % NAME, destroy)]:
+        item = Gio.SimpleAction.new(name, None)
+        item.connect("activate", lambda _action, _param, cb: cb())
+        group.add_action(item)
+        menu.append(label, "solaar." + name)
+    window.insert_action_group("solaar", group)
+    header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text=_("Application menu")))
+    toolbar.add_top_bar(header)
+    toolbar.set_content(Adw.Clamp(child=content, maximum_size=860, tightening_threshold=630))
+    split.set_content(Adw.NavigationPage.new(toolbar, NAME))
+    _tree.connect("row-activated", lambda *_: split.set_show_content(True))
+    window.set_content(split)
+    window.set_size_request(320, 300)
+    breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 660sp"))
+    breakpoint.add_setter(split, "collapsed", True)
+    window.add_breakpoint(breakpoint)
+    window.connect("close-request", delete_action)
     return window
 
 
 def _find_selected_device():
-    selection = _tree.get_selection()
-    model, item = selection.get_selected()
-    return model.get_value(item, Column.DEVICE) if item else None
+    row = _tree.get_selected_row()
+    return row.device if row else None
 
 
 def _find_selected_device_id():
-    selection = _tree.get_selection()
-    model, item = selection.get_selected()
-    if item:
-        return _model.get_value(item, Column.PATH), _model.get_value(item, Column.NUMBER)
+    row = _tree.get_selected_row()
+    return row.key if row else None
 
 
-# triggered by changing selection in the tree
-def _device_selected(selection):
-    model, item = selection.get_selected()
-    device = model.get_value(item, Column.DEVICE) if item else None
-    if device:
-        _update_info_panel(device, full=True)
-    else:
-        # When removing a receiver, one of its children may get automatically selected
-        # before the tree had time to remove them as well.
-        # Rather than chase around for another device to select, just clear the selection.
-        _tree.get_selection().unselect_all()
-        _update_info_panel(None, full=True)
+def _device_selected(_sidebar, row):
+    _update_info_panel(row.device if row else None, full=True)
 
 
 def _receiver_row(receiver_path, receiver=None):
     assert receiver_path
-    r = _model.get_iter_first()
-    while r:
-        r = _model.iter_next(r)
-
     item = _model.get_iter_first()
     while item:
         # first row matching the path must be the receiver one
@@ -455,11 +316,9 @@ def _receiver_row(receiver_path, receiver=None):
         status_text = None
         status_icon = None
         row_data = (receiver_path, 0, True, receiver.name, icon_name, status_text, status_icon, receiver)
-        assert len(row_data) == len(_TREE_SEPATATOR)
+        assert len(row_data) == len(_COLUMN_TYPES)
         logger.debug("new receiver row %s", row_data)
         item = _model.append(None, row_data)
-        if _TREE_SEPATATOR:
-            _model.append(None, _TREE_SEPATATOR)
 
     return item or None
 
@@ -508,7 +367,7 @@ def _device_row(receiver_path, device_number, device=None):
             status_icon,
             device,
         )
-        assert len(row_data) == len(_TREE_SEPATATOR)
+        assert len(row_data) == len(_COLUMN_TYPES)
         logger.debug("new device row %s at index %d", row_data, new_child_index)
         item = _model.insert(receiver_row, new_child_index, row_data)
 
@@ -523,19 +382,16 @@ def select(receiver_path, device_number=None):
     else:
         item = _device_row(receiver_path, device_number)
     if item:
-        selection = _tree.get_selection()
-        selection.select_iter(item)
+        _tree.sync(_model)
+        key = receiver_path, _model.get_value(item, Column.NUMBER)
+        _tree.select_row(_tree.rows[key])
     else:
         logger.warning("select(%s, %s) failed to find an item", receiver_path, device_number)
 
 
 def _hide(w, _ignore=None):
     assert w == _window
-    # some window managers move the window to 0,0 after hide()
-    # so try to remember the last position
-    position = _window.get_position()
-    _window.hide()
-    _window.move(*position)
+    w.hide()
     return True
 
 
@@ -553,97 +409,95 @@ def toggle(trigger=None):
         _window.present()
 
 
-def _update_details(button):
-    assert button
-    visible = button.get_active()
+def _detail_items(device, read_all=False):
+    # If read_all is False, only return stuff that is ~100% already
+    # cached, and involves no HID++ calls.
 
-    if visible:
-        # _details._text.set_markup('<small>reading...</small>')
-
-        def _details_items(device, read_all=False):
-            # If read_all is False, only return stuff that is ~100% already
-            # cached, and involves no HID++ calls.
-
-            yield _("Path"), device.path
-            if device.kind is None:
-                yield _("USB ID"), f"{LOGITECH_VENDOR_ID:04x}:" + device.product_id
-
-                if read_all:
-                    yield _("Serial"), device.serial
-                else:
-                    yield _("Serial"), "..."
-
-            else:
-                # yield ('Codename', device.codename)
-                yield _("Index"), device.number
-                if device.wpid:
-                    yield _("Wireless PID"), device.wpid
-                if device.product_id:
-                    yield _("Product ID"), f"{LOGITECH_VENDOR_ID:04x}:" + device.product_id
-                hid_version = device.protocol
-                cent_proto = getattr(device, "_centurion_protocol", None)
-                if cent_proto:
-                    yield _("Protocol"), f"Centurion {cent_proto[0]}.{cent_proto[1]}"
-                elif hid_version:
-                    yield _("Protocol"), f"HID++ {hid_version:1.1f}"
-                else:
-                    yield _("Protocol"), _("Unknown")
-                if read_all and device.polling_rate:
-                    yield _("Polling rate"), device.polling_rate
-
-                if read_all or not device.online:
-                    yield _("Serial"), device.serial
-                else:
-                    yield _("Serial"), "..."
-                if read_all and device.unitId and device.unitId != device.serial:
-                    yield _("Unit ID"), device.unitId
-
-            if read_all:
-                if device.firmware:
-                    for fw in list(device.firmware):
-                        yield "  " + _(str(fw.kind)), (fw.name + " " + fw.version).strip()
-            elif device.kind is None or device.online:
-                yield f"  {_('Firmware')}", "..."
-
-            flag_bits = device.notification_flags
-            if flag_bits is not None:
-                flag_names = hidpp10_constants.flags_to_str(flag_bits, fallback=f"({_('none')})")
-                yield _("Notifications"), flag_names
-
-        def _set_details(device, text):
-            if _details is not None and device is _details._current_device:
-                _details._text.set_markup(text)
-
-        def _make_text(items):
-            text = "\n".join("%-13s: %s" % (name, value) for name, value in items)
-            return f"<small><tt>{text}</tt></small>"
-
-        def _displayable_items(items):
-            for name, value in items:
-                value = GLib.markup_escape_text(str(value).replace("\x00", "")).strip()
-                if value:
-                    yield name, value
-
-        def _read_slow(device):
-            items = _details_items(device, True)
-            items = _displayable_items(items)
-            text = _make_text(items)
-            GLib.idle_add(_set_details, device, text)
-
-        selected_device = _find_selected_device()
-        assert selected_device
-        _details._current_device = selected_device
-
-        read_all = not (selected_device.kind is None or selected_device.online)
-        items = _details_items(selected_device, read_all)
-        _set_details(selected_device, _make_text(items))
+    yield _("Path"), device.path
+    if device.kind is None:
+        yield _("USB ID"), f"{LOGITECH_VENDOR_ID:04x}:" + device.product_id
 
         if read_all:
-            _details._current_device = None
+            yield _("Serial"), device.serial
         else:
-            ui_async(_read_slow, selected_device)
+            yield _("Serial"), "..."
 
-    _details.set_visible(visible)
+    else:
+        # yield ('Codename', device.codename)
+        yield _("Index"), device.number
+        if device.wpid:
+            yield _("Wireless PID"), device.wpid
+        if device.product_id:
+            yield _("Product ID"), f"{LOGITECH_VENDOR_ID:04x}:" + device.product_id
+        hid_version = device.protocol
+        cent_proto = getattr(device, "_centurion_protocol", None)
+        if cent_proto:
+            yield _("Protocol"), f"Centurion {cent_proto[0]}.{cent_proto[1]}"
+        elif hid_version:
+            yield _("Protocol"), f"HID++ {hid_version:1.1f}"
+        else:
+            yield _("Protocol"), _("Unknown")
+        if read_all and device.polling_rate:
+            yield _("Polling rate"), device.polling_rate
+
+        if read_all or not device.online:
+            yield _("Serial"), device.serial
+        else:
+            yield _("Serial"), "..."
+        if read_all and device.unitId and device.unitId != device.serial:
+            yield _("Unit ID"), device.unitId
+
+    if read_all:
+        if device.firmware:
+            for fw in list(device.firmware):
+                yield "  " + _(str(fw.kind)), (fw.name + " " + fw.version).strip()
+    elif device.kind is None or device.online:
+        yield f"  {_('Firmware')}", "..."
+
+    flag_bits = device.notification_flags
+    if flag_bits is not None:
+        flag_names = hidpp10_constants.flags_to_str(flag_bits, fallback=f"({_('none')})")
+        yield _("Notifications"), flag_names
+
+
+def _show_details(button):
+    device = _find_selected_device()
+    if not device:
+        return
+    dialog = Adw.Dialog(title=_("Technical details"), content_width=460, content_height=380)
+    view = Adw.ToolbarView()
+    view.add_top_bar(Adw.HeaderBar(title_widget=Adw.WindowTitle(title=_("Technical details"), subtitle=device.name)))
+    group = Adw.PreferencesGroup(margin_start=16, margin_end=16, margin_top=12, margin_bottom=16)
+    scroll = Gtk.ScrolledWindow(child=group, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    view.set_content(scroll)
+    dialog.set_child(view)
+    rows = []
+
+    def render(items):
+        for row in rows:
+            group.remove(row)
+        rows.clear()
+        for name, value in items:
+            text = str(value).replace("\x00", "").strip() if value is not None else ""
+            if text:
+                row = Adw.ActionRow(title=name.strip(), subtitle=text, subtitle_selectable=True, use_markup=False)
+                group.add(row)
+                rows.append(row)
+        return GLib.SOURCE_REMOVE
+
+    def complete(items):
+        if dialog.get_parent() is not None:
+            render(items)
+        return GLib.SOURCE_REMOVE
+
+    def read():
+        GLib.idle_add(complete, list(_detail_items(device, True)))
+
+    cached_only = device.kind is None or device.online
+    render(_detail_items(device, not cached_only))
+    dialog.present(button)
+    if cached_only:
+        ui_async(read)
 
 
 def _update_receiver_panel(receiver, panel, buttons, full=False):
@@ -705,6 +559,7 @@ def _update_receiver_panel(receiver, panel, buttons, full=False):
         buttons._pair.set_sensitive(False)
 
     buttons._pair.set_visible(True)
+    buttons.show()
 
 
 def _update_device_panel(device, panel, buttons, full=False):
@@ -724,7 +579,7 @@ def _update_device_panel(device, panel, buttons, full=False):
         battery_next_level = device.battery_info.next_level
         charging = device.battery_info.charging() if device.battery_info is not None else None
         icon_name = icons.battery_symbolic(battery_level, charging)
-        panel._battery._icon.set_from_icon_name(icon_name, _INFO_ICON_SIZE)
+        panel._battery._icon.set_from_icon_name(icon_name)
         panel._battery._icon.set_sensitive(True)
         panel._battery._text.set_sensitive(is_online)
 
@@ -762,11 +617,11 @@ def _update_device_panel(device, panel, buttons, full=False):
         panel._secure._icon.set_visible(True)
         if device.link_encrypted is True:
             panel._secure._text.set_text(_("encrypted"))
-            panel._secure._icon.set_from_icon_name("security-high-symbolic", _INFO_ICON_SIZE)
+            panel._secure._icon.set_from_icon_name("security-high-symbolic")
             panel._secure.set_tooltip_text(_("The wireless link between this device and its receiver is encrypted."))
         else:
             panel._secure._text.set_text(_("not encrypted"))
-            panel._secure._icon.set_from_icon_name("security-low-symbolic", _INFO_ICON_SIZE)
+            panel._secure._icon.set_from_icon_name("security-low-symbolic")
             panel._secure.set_tooltip_text(
                 _(
                     "The wireless link between this device and its receiver is not encrypted.\n"
@@ -784,16 +639,17 @@ def _update_device_panel(device, panel, buttons, full=False):
         if light_level is None:
             panel._lux.set_visible(False)
         else:
-            panel._lux._icon.set_from_icon_name("display-brightness-symbolic", _INFO_ICON_SIZE)
+            panel._lux._icon.set_from_icon_name("display-brightness-symbolic")
             panel._lux._text.set_text(_("%(light_level)d lux") % {"light_level": light_level})
             panel._lux.set_visible(True)
     else:
         panel._lux.set_visible(False)
 
-    panel.status.set_visible(any(row.get_visible() for row in panel.status.get_children()))
+    panel.status.set_visible(any(row.get_visible() for row in panel.status))
     buttons._pair.set_visible(False)
     buttons._unpair.set_sensitive(device.receiver.may_unpair if device.receiver else False)
     buttons._unpair.set_visible(device.receiver is not None)
+    buttons.set_visible(device.receiver is not None)
 
     panel.set_visible(True)
 
@@ -804,7 +660,6 @@ def _update_device_panel(device, panel, buttons, full=False):
 def _update_info_panel(device, full=False):
     if device is None:
         # no selected device, show the 'empty' panel
-        _details.set_visible(False)
         _info.set_visible(False)
         _empty.set_visible(True)
         return
@@ -815,7 +670,7 @@ def _update_info_panel(device, full=False):
 
     _info._title.set_text(device.name)
     icon_name = icons.device_icon_name(device.name, device.kind)
-    _info._icon.set_from_icon_name(icon_name, _DEVICE_ICON_SIZE)
+    _info._icon.set_from_icon_name(icon_name)
 
     if device.kind is None:
         _info._device.set_visible(False)
@@ -832,26 +687,22 @@ def _update_info_panel(device, full=False):
     _empty.set_visible(False)
     _info.set_visible(True)
 
-    if full:
-        _update_details(_info._buttons._details)
 
 
 _model = None
 _tree = None
-_details = None
 _info = None
 _empty = None
 _window = None
 
 
 def init(show_window, hide_on_close):
-    Handy.init()
+    Adw.init()
     Gtk.Window.set_default_icon_name("solaar-gnome")
 
-    global _model, _tree, _details, _info, _empty, _window
+    global _model, _tree, _info, _empty, _window
     _model = Gtk.TreeStore(*_COLUMN_TYPES)
-    _tree = _create_tree(_model)
-    _details = _create_details_panel()
+    _tree = DeviceSidebar()
     _info = _create_info_panel()
     _empty = _create_empty_panel()
     _window = _create(_hide if hide_on_close else destroy)
@@ -860,7 +711,7 @@ def init(show_window, hide_on_close):
 
 
 def destroy(_ignore1=None, _ignore2=None):
-    global _model, _tree, _details, _info, _empty, _window
+    global _model, _tree, _info, _empty, _window
     w, _window = _window, None
     w.destroy()
     w = None
@@ -868,7 +719,6 @@ def destroy(_ignore1=None, _ignore2=None):
 
     _empty = None
     _info = None
-    _details = None
     _tree = None
     _model = None
 
@@ -892,17 +742,13 @@ def update(device, need_popup=False, refresh=False):
         if is_alive and item:
             was_pairing = bool(_model.get_value(item, Column.STATUS_ICON))
             is_pairing = (not device.isDevice) and bool(device.pairing.lock_open)
-            _model.set_value(item, Column.STATUS_ICON, "network-wireless-symbolic" if is_pairing else _CAN_SET_ROW_NONE)
+            _model.set_value(item, Column.STATUS_ICON, "network-wireless-symbolic" if is_pairing else None)
 
             if selected_device_id == (device.path, 0):
                 full_update = need_popup or was_pairing != is_pairing
                 _update_info_panel(device, full=full_update)
 
         elif item:
-            if _TREE_SEPATATOR:
-                separator = _model.iter_next(item)
-                if separator:
-                    _model.remove(separator)
             _model.remove(item)
 
     else:
@@ -916,8 +762,7 @@ def update(device, need_popup=False, refresh=False):
             _model.remove(item)
             config_panel.clean(device)
 
-    # make sure all rows are visible
-    _tree.expand_all()
+    _tree.sync(_model)
     _empty.label.set_text(_("Select a device") if len(_model) else _("No supported device found"))
 
 
@@ -929,8 +774,8 @@ def update_device(device, item, selected_device_id, need_popup, full=False):
     battery_level = device.battery_info.level if device.battery_info is not None else None
     battery_voltage = device.battery_info.voltage if device.battery_info is not None else None
     if battery_level is None:
-        _model.set_value(item, Column.STATUS_TEXT, _CAN_SET_ROW_NONE)
-        _model.set_value(item, Column.STATUS_ICON, _CAN_SET_ROW_NONE)
+        _model.set_value(item, Column.STATUS_TEXT, None)
+        _model.set_value(item, Column.STATUS_ICON, None)
     else:
         if battery_voltage is not None and False:  # Use levels instead of voltage here
             status_text = f"{int(battery_voltage)}mV"

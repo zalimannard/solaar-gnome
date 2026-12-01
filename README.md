@@ -69,9 +69,9 @@ but may be several versions behind the current version:
 
 ### GNOME interface branch
 
-The desktop interface in this branch uses GTK 3 and libhandy 1. On Arch Linux,
-install `libhandy` alongside Solaar’s standard dependencies. The optional
-`adw-gtk-theme` package supplies the light and dark themes.
+The desktop interface uses GTK 4 and libadwaita. On Arch Linux install
+`gtk4`, `libadwaita`, and `libdbusmenu-glib` alongside the usual Solaar dependencies.
+The status icon uses the desktop’s StatusNotifierItem host.
 
 Run `bin/solaar-gnome` from the checkout. It opens the running Solaar window
 if one exists. Quit any other running build first to switch to this one.

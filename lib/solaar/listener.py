@@ -44,7 +44,7 @@ from .ui import common
 if typing.TYPE_CHECKING:
     from hidapi.common import DeviceInfo
 
-gi.require_version("Gtk", "3.0")  # NOQA: E402
+gi.require_version("Gtk", "4.0")  # NOQA: E402
 from gi.repository import GLib  # NOQA: E402 # isort:skip
 
 if typing.TYPE_CHECKING:

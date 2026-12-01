@@ -27,11 +27,12 @@ from logitech_receiver import settings
 from logitech_receiver import settings_templates
 
 from solaar.i18n import _
+from solaar.ui.widgets import margins, pack
 from solaar.i18n import ngettext
 
 from .common import ui_async
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk  # NOQA: E402
 from gi.repository import GLib  # NOQA: E402
 from gi.repository import Gtk  # NOQA: E402
@@ -114,12 +115,12 @@ class Control:
         _write_async(self.sbox.setting, self.get_value(), self.sbox)
 
     def layout(self, sbox, label, change, spinner, failed):
-        sbox.pack_start(label, False, False, 0)
-        sbox.pack_end(change, False, False, 0)
-        fill = sbox.setting.kind == settings.Kind.RANGE or sbox.setting.kind == settings.Kind.HETERO
-        sbox.pack_end(self, fill, fill, 0)
-        sbox.pack_end(spinner, False, False, 0)
-        sbox.pack_end(failed, False, False, 0)
+        fill = sbox.setting.kind in (settings.Kind.RANGE, settings.Kind.HETERO)
+        pack(sbox, label, not fill)
+        pack(sbox, change, end=True)
+        pack(sbox, self, fill, end=True)
+        pack(sbox, spinner, end=True)
+        pack(sbox, failed, end=True)
         return self
 
 
@@ -266,7 +267,7 @@ class ChoiceControlBig(Gtk.Entry, Control):
             self.delegate.update()
 
 
-class MapChoiceControl(Gtk.HBox, Control):
+class MapChoiceControl(Gtk.Box, Control):
     def __init__(self, sbox, delegate=None):
         super().__init__(homogeneous=False, spacing=6)
         self.init(sbox, delegate)
@@ -277,8 +278,8 @@ class MapChoiceControl(Gtk.HBox, Control):
         key_choice = int(self.keyBox.get_active_id())
         self.value_choices = self.sbox.setting.choices[key_choice]
         self.valueBox = _create_choice_control(sbox.setting, choices=self.value_choices, delegate=self)
-        self.pack_start(self.keyBox, False, False, 0)
-        self.pack_end(self.valueBox, False, False, 0)
+        pack(self, self.keyBox)
+        pack(self, self.valueBox, end=True)
         self.keyBox.connect(GtkSignal.CHANGED.value, self.map_value_notify_key)
 
     def get_value(self):
@@ -322,48 +323,47 @@ class MultipleControl(Gtk.ListBox, Control):
         super().__init__()
         self.init(sbox, delegate)
         self.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.set_no_show_all(True)
         self._showing = True
         self.setup(sbox.setting)  # set up the data and boxes for the sub-controls
         btn = Gtk.Button(label=button_label)
         btn.connect(GtkSignal.CLICKED.value, self.toggle_display)
         self._button = btn
-        hbox = Gtk.HBox(homogeneous=False, spacing=6)
-        hbox.pack_end(change, False, False, 0)
-        hbox.pack_end(btn, False, False, 0)
+        hbox = Gtk.Box(homogeneous=False, spacing=6)
+        pack(hbox, change, end=True)
+        pack(hbox, btn, end=True)
         self._header = hbox
-        vbox = Gtk.VBox(homogeneous=False, spacing=6)
-        vbox.pack_start(hbox, True, True, 0)
-        vbox.pack_end(self, True, True, 0)
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, homogeneous=False, spacing=6)
+        pack(vbox, hbox, True)
+        pack(vbox, self, True, end=True)
         self.vbox = vbox
         self.toggle_display()
-        _disable_listbox_highlight_bg(self)
+        self.set_selection_mode(Gtk.SelectionMode.NONE)
 
     def layout(self, sbox, label, change, spinner, failed):
-        self._header.pack_start(label, False, False, 0)
-        self._header.pack_end(spinner, False, False, 0)
-        self._header.pack_end(failed, False, False, 0)
-        sbox.pack_start(self.vbox, True, True, 0)
+        pack(self._header, label, True)
+        pack(self._header, spinner, end=True)
+        pack(self._header, failed, end=True)
+        pack(sbox, self.vbox, True)
         sbox._button = self._button
         return True
 
     def toggle_display(self, *_args):
         self._showing = not self._showing
         if not self._showing:
-            for c in self.get_children():
+            for c in self:
                 c.hide()
             self.hide()
         else:
             self.show()
-            for c in self.get_children():
-                c.show_all()
+            for c in self:
+                c.show()
 
 
 class MultipleToggleControl(MultipleControl):
     def setup(self, setting):
         self._label_control_pairs = []
         for k in setting._validator.get_options():
-            h = Gtk.HBox(homogeneous=False, spacing=0)
+            h = Gtk.Box(homogeneous=False, spacing=0)
             lbl_text = str(k)
             lbl_tooltip = None
             if hasattr(setting, "_labels"):
@@ -375,10 +375,10 @@ class MultipleToggleControl(MultipleControl):
             control = Gtk.Switch()
             control._setting_key = int(k)
             control.connect(GtkSignal.NOTIFY_ACTIVE.value, self.toggle_notify)
-            h.pack_start(lbl, False, False, 0)
-            h.pack_end(control, False, False, 0)
+            pack(h, lbl, True)
+            pack(h, control, end=True)
             lbl.set_margin_start(30)
-            self.add(h)
+            self.append(h)
             self._label_control_pairs.append((lbl, control))
 
     def toggle_notify(self, switch, _active):
@@ -418,13 +418,13 @@ class MultipleRangeControl(MultipleControl):
                 lbl_text = l1 if l1 else lbl_text
                 lbl_tooltip = l2 if l2 else lbl_tooltip
             item_lbl = Gtk.Label(label=lbl_text)
-            self.add(item_lbl)
+            self.append(item_lbl)
             self.set_tooltip_text(lbl_tooltip or " ")
             item_lb = Gtk.ListBox()
             item_lb.set_selection_mode(Gtk.SelectionMode.NONE)
             item_lb._sub_items = []
             for sub_item in setting._validator.sub_items[item]:
-                h = Gtk.HBox(homogeneous=False, spacing=20)
+                h = Gtk.Box(homogeneous=False, spacing=20)
                 lbl_text = str(sub_item)
                 lbl_tooltip = None
                 if hasattr(setting, "_labels_sub"):
@@ -433,7 +433,7 @@ class MultipleRangeControl(MultipleControl):
                     lbl_tooltip = l2 if l2 else lbl_tooltip
                 sub_item_lbl = Gtk.Label(label=lbl_text)
                 h.set_tooltip_text(lbl_tooltip or " ")
-                h.pack_start(sub_item_lbl, False, False, 0)
+                pack(h, sub_item_lbl, True)
                 sub_item_lbl.set_margin_start(30)
                 if sub_item.widget == "Scale":
                     control = Gtk.Scale.new_with_range(
@@ -444,21 +444,21 @@ class MultipleRangeControl(MultipleControl):
                     )
                     control.set_round_digits(0)
                     control.set_digits(0)
-                    h.pack_end(control, True, True, 0)
+                    pack(h, control, True, end=True)
                 elif sub_item.widget == "SpinButton":
                     control = Gtk.SpinButton.new_with_range(sub_item.minimum, sub_item.maximum, 1)
                     control.set_digits(0)
-                    h.pack_end(control, False, False, 0)
+                    pack(h, control, end=True)
                 else:
                     raise NotImplementedError
                 control.connect(GtkSignal.VALUE_CHANGED.value, self.changed, item, sub_item)
-                item_lb.add(h)
+                item_lb.append(h)
                 h._setting_sub_item = sub_item
                 h._label, h._control = sub_item_lbl, control
                 item_lb._sub_items.append(h)
             item_lb._setting_item = item
             _disable_listbox_highlight_bg(item_lb)
-            self.add(item_lb)
+            self.append(item_lb)
             self._items.append(item_lb)
 
     def changed(self, control, item, sub_item):
@@ -507,18 +507,18 @@ class PackedRangeControl(MultipleRangeControl):
         self._items = []
         validator = setting._validator
         for item in range(validator.count):
-            h = Gtk.HBox(homogeneous=False, spacing=0)
+            h = Gtk.Box(homogeneous=False, spacing=0)
             lbl = Gtk.Label(label=str(validator.keys[item]))
             control = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, validator.min_value, validator.max_value, 1)
             control.set_round_digits(0)
             control.set_digits(0)
             control.connect(GtkSignal.VALUE_CHANGED.value, self.changed, validator.keys[item])
-            h.pack_start(lbl, False, False, 0)
-            h.pack_end(control, True, True, 0)
+            pack(h, lbl, True)
+            pack(h, control, True, end=True)
             h._setting_item = validator.keys[item]
             h.control = control
             lbl.set_margin_start(30)
-            self.add(h)
+            self.append(h)
             self._items.append(h)
 
     def changed(self, control, item):
@@ -559,30 +559,30 @@ class GraphicEQControl(MultipleControl):
         self._items = []
         validator = setting._validator
         row = Gtk.ListBoxRow()
-        hbox = Gtk.HBox(homogeneous=True, spacing=8)
+        hbox = Gtk.Box(homogeneous=True, spacing=8)
         for item in range(validator.count):
-            vbox = Gtk.VBox(homogeneous=False, spacing=2)
+            vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, homogeneous=False, spacing=2)
             scale = Gtk.Scale.new_with_range(Gtk.Orientation.VERTICAL, validator.min_value, validator.max_value, 1)
             scale.set_inverted(True)
             scale.set_round_digits(0)
             scale.set_digits(0)
             scale.set_draw_value(True)
-            scale.connect("format-value", lambda s, v: f"{int(v)} dB")
+            scale.set_format_value_func( lambda s, v: f"{int(v)} dB")
             scale.set_has_origin(True)
             scale.set_size_request(-1, 150)
             scale.add_mark(0, Gtk.PositionType.LEFT, "0")
             scale.connect(GtkSignal.VALUE_CHANGED.value, self._changed, validator.keys[item])
             lbl = Gtk.Label(label=str(validator.keys[item]))
-            lbl.set_line_wrap(True)
+            lbl.set_wrap(True)
             lbl.set_justify(Gtk.Justification.CENTER)
-            vbox.pack_start(scale, True, True, 0)
-            vbox.pack_end(lbl, False, False, 0)
+            pack(vbox, scale, True)
+            pack(vbox, lbl, end=True)
             vbox._setting_item = validator.keys[item]
             vbox.control = scale
-            hbox.pack_start(vbox, True, True, 0)
+            pack(hbox, vbox, True)
             self._items.append(vbox)
-        row.add(hbox)
-        self.add(row)
+        row.set_child(hbox)
+        self.append(row)
 
     def _changed(self, control, item):
         if control.get_sensitive():
@@ -642,7 +642,7 @@ class _HeteroToggleSwitch(Gtk.Switch):
         self.set_state(int(value) == self._on)
 
 
-class HeteroKeyControl(Gtk.HBox, Control):
+class HeteroKeyControl(Gtk.Box, Control):
     def __init__(self, sbox, delegate=None):
         super().__init__(homogeneous=False, spacing=6)
         self.init(sbox, delegate)
@@ -650,7 +650,7 @@ class HeteroKeyControl(Gtk.HBox, Control):
         for item in sbox.setting.possible_fields:
             if item["label"]:
                 item_lblbox = Gtk.Label(label=item["label"])
-                self.pack_start(item_lblbox, False, False, 0)
+                pack(self, item_lblbox)
                 item_lblbox.set_visible(False)
             else:
                 item_lblbox = None
@@ -661,7 +661,7 @@ class HeteroKeyControl(Gtk.HBox, Control):
                     item_box.append(str(int(entry)), str(entry))
                 item_box.set_active(0)
                 item_box.connect(GtkSignal.CHANGED.value, self.changed)
-                self.pack_start(item_box, False, False, 0)
+                pack(self, item_box)
             elif item["kind"] == settings.Kind.TOGGLE:
                 # Right-align like standard TOGGLE settings — pack_end so the
                 # switch hugs the right edge while other fields stay left.
@@ -672,11 +672,11 @@ class HeteroKeyControl(Gtk.HBox, Control):
                     valign=Gtk.Align.CENTER,
                 )
                 item_box.connect(GtkSignal.NOTIFY_ACTIVE.value, self.changed)
-                self.pack_end(item_box, False, False, 0)
+                pack(self, item_box, end=True)
             elif item["kind"] == settings.Kind.COLOR:
                 item_box = Gtk.ColorButton()
                 item_box.connect(GtkSignal.COLOR_SET.value, self.changed)
-                self.pack_start(item_box, False, False, 0)
+                pack(self, item_box)
             elif item["kind"] == settings.Kind.RANGE:
                 item_box = Scale()
                 item_box.set_range(item["min"], item["max"])
@@ -691,9 +691,9 @@ class HeteroKeyControl(Gtk.HBox, Control):
                     for mark in settings_templates.halving_marks(item["max"], steps):
                         item_box.add_mark(mark, Gtk.PositionType.BOTTOM, None)
                 if item.get("display_seconds", False):
-                    item_box.connect("format-value", lambda _s, v: f"{int(v) / 1000:.2f}s")
+                    item_box.set_format_value_func( lambda _s, v: f"{int(v) / 1000:.2f}s")
                 item_box.connect(GtkSignal.VALUE_CHANGED.value, self.changed)
-                self.pack_start(item_box, True, True, 0)
+                pack(self, item_box, True)
             item_box.set_visible(False)
             self._items[str(item["name"])] = (item_lblbox, item_box)
 
@@ -950,8 +950,8 @@ def _apply_rgb_gates(device):
 
 
 def _change_click(button, sbox):
-    icon = button.get_children()[0]
-    icon_name, _ = icon.get_icon_name()
+    icon = button.get_child()
+    icon_name = icon.get_icon_name()
     allowed = _icons_allowables.get(icon_name, True)
     new_allowed = _next_allowable[allowed]
     sbox._control.set_sensitive(new_allowed is True)
@@ -1003,34 +1003,33 @@ def _change_click(button, sbox):
 def _change_icon(allowed, icon):
     if allowed in _allowables_icons:
         icon._allowed = allowed
-        icon.set_from_icon_name(_allowables_icons[allowed], Gtk.IconSize.LARGE_TOOLBAR)
+        icon.set_from_icon_name(_allowables_icons[allowed])
         icon.set_tooltip_text(_allowables_tooltips[allowed])
 
 
 def _create_sbox(s, _device):
     if not s.display:
         return
-    sbox = Gtk.HBox(homogeneous=False, spacing=6)
+    sbox = Gtk.Box(homogeneous=False, spacing=6)
     sbox.setting = s
     sbox.kind = s.kind
     if s.description:
         sbox.set_tooltip_text(s.description)
     lbl = Gtk.Label(label=s.label, xalign=0, wrap=True)
     lbl.set_max_width_chars(32)
-    label = Gtk.EventBox()
-    label.add(lbl)
+    label = lbl
     spinner = Gtk.Spinner()
     spinner.set_tooltip_text(_("Working") + "...")
     sbox._spinner = spinner
-    failed = Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.SMALL_TOOLBAR)
+    failed = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
     failed.set_tooltip_text(_("Read/write operation failed."))
     sbox._failed = failed
-    change_icon = Gtk.Image.new_from_icon_name("changes-prevent-symbolic", Gtk.IconSize.LARGE_TOOLBAR)
+    change_icon = Gtk.Image.new_from_icon_name("changes-prevent-symbolic")
     sbox._change_icon = change_icon
     _change_icon(False, change_icon)
     change = Gtk.Button()
-    change.set_relief(Gtk.ReliefStyle.NONE)
-    change.add(change_icon)
+    change.add_css_class("flat")
+    change.set_child(change_icon)
     change.set_sensitive(True)
     change.connect(GtkSignal.CLICKED.value, _change_click, sbox)
 
@@ -1076,9 +1075,8 @@ def _create_sbox(s, _device):
     control.set_sensitive(False)  # the first read will enable it
     control.layout(sbox, label, change, spinner, failed)
     sbox._control = control
-    control.get_accessible().set_name(s.label)
-    change.get_accessible().set_name(_("Change permission") + " · " + s.label)
-    sbox.show_all()
+    control.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
+    change.update_property([Gtk.AccessibleProperty.LABEL], [_("Change permission") + " · " + s.label])
     spinner.start()  # the first read will stop it
     failed.set_visible(False)
     return sbox
@@ -1108,13 +1106,6 @@ def _update_setting_item(sbox, value, is_online=True, sensitive=True, null_okay=
         _apply_rgb_gates(sbox.setting._device)
 
 
-def _disable_listbox_highlight_bg(lb):
-    colour = Gdk.RGBA()
-    colour.parse("rgba(0,0,0,0)")
-    for child in lb.get_children():
-        child.override_background_color(Gtk.StateFlags.PRELIGHT, colour)
-
-
 # config panel
 _box = None
 _items = {}
@@ -1139,15 +1130,14 @@ def _add_row(setting, row):
     if title not in _box.groups:
         section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         heading = Gtk.Label(label=title, xalign=0)
-        heading.get_style_context().add_class("solaar-section-title")
-        section.add(heading)
+        heading.add_css_class("solaar-section-title")
+        section.append(heading)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        card.get_style_context().add_class("solaar-settings")
-        section.add(card)
-        _box.pack_start(section, False, False, 0)
-        section.show_all()
+        card.add_css_class("solaar-settings")
+        section.append(card)
+        pack(_box, section)
         _box.groups[title] = card
-    _box.groups[title].pack_start(row, False, False, 0)
+    _box.groups[title].append(row)
 
 
 def _filter_rows(*_args):
@@ -1174,19 +1164,19 @@ def create():
     _box._last_device = None
     _box.groups = {}
     _box.search = Gtk.SearchEntry(placeholder_text=_("Search settings"))
-    _box.search.get_accessible().set_name(_("Search settings"))
+    _box.search.update_property([Gtk.AccessibleProperty.LABEL], [_("Search settings")])
     _box.search.connect("search-changed", _filter_rows)
-    panel.pack_start(_box.search, False, False, 0)
-    _box.empty = Gtk.Label(margin=16)
-    _box.empty.get_style_context().add_class("dim-label")
-    _box.pack_end(_box.empty, False, False, 0)
+    pack(panel, _box.search)
+    _box.empty = Gtk.Label()
+    margins(_box.empty, 16)
+    _box.empty.add_css_class("dim-label")
+    pack(_box, _box.empty, end=True)
 
     config_scroll = Gtk.ScrolledWindow()
-    config_scroll.add(_box)
+    config_scroll.set_child(_box)
     config_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-    config_scroll.set_shadow_type(Gtk.ShadowType.NONE)
     config_scroll.set_min_content_height(120)
-    panel.pack_start(config_scroll, True, True, 0)
+    pack(panel, config_scroll, True)
     return panel
 
 
@@ -1214,7 +1204,7 @@ def update(device, is_online=None):
             if sbox is None:
                 continue
             _items[k] = sbox
-            sbox.get_style_context().add_class("solaar-setting")
+            sbox.add_css_class("solaar-setting")
             sbox.search_text = " ".join((s.name, s.label, _group_name(s.name), s.description or "")).casefold()
             _add_row(s, sbox)
         sensitive = device.persister.get_sensitivity(s.name) if device.persister else True
@@ -1233,7 +1223,8 @@ def clean(device):
     device_id = (device.receiver.path if device.receiver else device.path, device.number)
     for k in list(_items.keys()):
         if k[0:2] == device_id:
-            _items.pop(k).destroy()
+            row = _items.pop(k)
+            row.get_parent().remove(row)
     _filter_rows()
 
 

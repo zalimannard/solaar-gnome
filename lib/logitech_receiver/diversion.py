@@ -50,7 +50,7 @@ from .common import NamedInt
 from .hidpp20 import SupportedFeature
 from .special_keys import CONTROL
 
-gi.require_version("Gdk", "3.0")  # isort:skip
+gi.require_version("Gdk", "4.0")  # isort:skip
 from gi.repository import Gdk, GLib  # NOQA: E402 # isort:skip
 
 if typing.TYPE_CHECKING:
@@ -99,7 +99,7 @@ _BUTTON_PRESS = 3
 CLICK, DEPRESS, RELEASE = "click", "depress", "release"
 
 gdisplay = Gdk.Display.get_default()  # can be None if Solaar is run without a full window system
-gkeymap = Gdk.Keymap.get_for_display(gdisplay) if gdisplay else None
+gkeymap = gdisplay
 if logger.isEnabledFor(logging.INFO):
     logger.info("GDK Keymap %sset up", "" if gkeymap else "not ")
 
@@ -761,10 +761,16 @@ class Setting(Condition):
 MODIFIERS = {
     "Shift": int(Gdk.ModifierType.SHIFT_MASK),
     "Control": int(Gdk.ModifierType.CONTROL_MASK),
-    "Alt": int(Gdk.ModifierType.MOD1_MASK),
-    "Super": int(Gdk.ModifierType.MOD4_MASK),
+    "Alt": int(Gdk.ModifierType.ALT_MASK),
+    "Super": int(Gdk.ModifierType.SUPER_MASK),
 }
 MODIFIER_MASK = MODIFIERS["Shift"] + MODIFIERS["Control"] + MODIFIERS["Alt"] + MODIFIERS["Super"]
+
+
+def _keyboard_modifiers():
+    seat = gkeymap.get_default_seat() if gkeymap else None
+    keyboard = seat.get_keyboard() if seat else None
+    return keyboard.get_modifier_state() if keyboard else 0
 
 
 class Modifiers(Condition):
@@ -787,7 +793,7 @@ class Modifiers(Condition):
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug("evaluate condition: %s", self)
         if gkeymap:
-            current = gkeymap.get_modifier_state()  # get the current keyboard modifier
+            current = _keyboard_modifiers()  # get the current keyboard modifier
             return self.desired == (current & MODIFIER_MASK)
         else:
             logger.warning("no keymap so cannot determine modifier keys")
@@ -1104,7 +1110,7 @@ def keysym_to_keycode(keysym, _modifiers) -> Tuple[int, int]:  # maybe should ta
     It may not be completely general.
     """
     group = kbdgroup() or 0
-    keycodes = gkeymap.get_entries_for_keyval(keysym)
+    keycodes = gkeymap.map_keyval(keysym)
     (keycode, level) = (None, None)
     for k in keycodes.keys:  # mappings that have the correct group
         if group == k.group and k.keycode < 256 and (level is None or k.level < level):
@@ -1115,7 +1121,7 @@ def keysym_to_keycode(keysym, _modifiers) -> Tuple[int, int]:  # maybe should ta
 
     for k in keycodes.keys:  # mappings for group 0 where keycode only has group 0 mappings
         if 0 == k.group and k.keycode < 256 and (level is None or k.level < level):
-            (a, m, vs) = gkeymap.get_entries_for_keycode(k.keycode)
+            (a, m, vs) = gkeymap.map_keycode(k.keycode)
             if a and all(mk.group == 0 for mk in m):
                 keycode = k.keycode
                 level = k.level
@@ -1181,7 +1187,7 @@ class KeyPress(Action):
 
     def evaluate(self, feature, notification: HIDPPNotification, device, last_result):
         if gkeymap:
-            current = gkeymap.get_modifier_state()
+            current = _keyboard_modifiers()
             if logger.isEnabledFor(logging.INFO):
                 logger.info(
                     "KeyPress action: %s %s, group %s, modifiers %s",

@@ -24,6 +24,7 @@ from gi.repository import Gtk
 from logitech_receiver import hidpp10_constants
 
 from solaar.i18n import _
+from solaar.ui.widgets import margins, pack
 from solaar.i18n import ngettext
 
 from . import icons
@@ -98,7 +99,7 @@ def prepare(receiver):
 
 
 def check_lock_state(assistant, receiver, count=2):
-    if not assistant.is_drawable():
+    if not assistant.get_mapped():
         logger.debug("assistant %s destroyed, bailing out", assistant)
         return False
     return _check_lock_state(assistant, receiver, count)
@@ -188,11 +189,10 @@ def _show_passcode(assistant, receiver, passkey):
 
 
 def _create_assistant(receiver, ok, finish, title, text):
-    assistant = Gtk.Assistant(use_header_bar=True)
+    assistant = Gtk.Assistant()
     assistant.set_title(title)
-    assistant.set_icon_name("list-add-symbolic")
+    assistant.set_icon_name("solaar-gnome")
     assistant.set_default_size(480, 340)
-    assistant.set_role("pair-device")
     if ok:
         page_intro = _create_page(
             assistant,
@@ -205,7 +205,7 @@ def _create_assistant(receiver, ok, finish, title, text):
         spinner.set_visible(True)
         spinner.start()
         spinner.set_halign(Gtk.Align.CENTER)
-        page_intro.pack_end(spinner, False, False, 6)
+        pack(page_intro, spinner, end=True)
         assistant.set_page_complete(page_intro, True)
     else:
         page_intro = _create_failure_page(assistant, receiver.pairing.error)
@@ -216,29 +216,28 @@ def _create_assistant(receiver, ok, finish, title, text):
 
 def _create_success_page(assistant, device):
     def _check_encrypted(device, assistant, hbox):
-        if assistant.is_drawable() and device.link_encrypted is False:
-            hbox.pack_start(Gtk.Image.new_from_icon_name("security-low-symbolic", Gtk.IconSize.MENU), False, False, 0)
-            hbox.pack_start(Gtk.Label(label=_("The wireless link is not encrypted")), False, False, 0)
-            hbox.show_all()
+        if assistant.get_mapped() and device.link_encrypted is False:
+            pack(hbox, Gtk.Image.new_from_icon_name("security-low-symbolic"))
+            pack(hbox, Gtk.Label(label=_("The wireless link is not encrypted")))
+            hbox.show()
         return False
 
     page = _create_page(assistant, Gtk.AssistantPageType.SUMMARY)
     header = Gtk.Label(label=_("Found a new device:"))
-    page.pack_start(header, False, False, 0)
+    pack(page, header)
     device_icon = Gtk.Image()
     icon_name = icons.device_icon_name(device.name, device.kind)
-    device_icon.set_from_icon_name(icon_name, icons.LARGE_SIZE)
-    page.pack_start(device_icon, True, True, 0)
+    device_icon.set_from_icon_name(icon_name)
+    pack(page, device_icon, True)
     device_label = Gtk.Label(label=device.name)
-    device_label.get_style_context().add_class("solaar-title")
-    page.pack_start(device_label, True, True, 0)
-    hbox = Gtk.HBox(homogeneous=False, spacing=8)
-    hbox.pack_start(Gtk.Label(label=" "), False, False, 0)
-    hbox.set_property("expand", False)
+    device_label.add_css_class("solaar-title")
+    pack(page, device_label, True)
+    hbox = Gtk.Box(homogeneous=False, spacing=8)
+    pack(hbox, Gtk.Label(label=" "))
     hbox.set_property("halign", Gtk.Align.CENTER)
-    page.pack_start(hbox, False, False, 0)
+    pack(page, hbox)
     GLib.timeout_add(_STATUS_CHECK, _check_encrypted, device, assistant, hbox)  # wait a bit to check link status
-    page.show_all()
+    page.show()
     assistant.next_page()
     assistant.commit()
 
@@ -258,24 +257,25 @@ def _create_failure_page(assistant, error) -> None:
     assistant.commit()
 
 
-def _create_page(assistant, kind, header=None, icon_name=None, text=None) -> Gtk.VBox:
-    p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=18)
+def _create_page(assistant, kind, header=None, icon_name=None, text=None) -> Gtk.Box:
+    p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+    margins(p, 18)
     assistant.append_page(p)
     assistant.set_page_type(p, kind)
     if header:
-        item = Gtk.HBox(homogeneous=False, spacing=16)
-        p.pack_start(item, False, True, 0)
+        item = Gtk.Box(homogeneous=False, spacing=16)
+        pack(p, item)
         label = Gtk.Label(label=header)
-        label.set_line_wrap(True)
+        label.set_wrap(True)
         label.set_xalign(0)
-        label.get_style_context().add_class("solaar-title")
-        item.pack_end(label, True, True, 0)
+        label.add_css_class("solaar-title")
+        pack(item, label, True, end=True)
         if icon_name:
-            icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
-            item.pack_start(icon, False, False, 0)
+            icon = Gtk.Image.new_from_icon_name(icon_name)
+            pack(item, icon)
     if text:
         label = Gtk.Label(label=text, xalign=0, max_width_chars=52)
-        label.set_line_wrap(True)
-        p.pack_start(label, False, False, 0)
-    p.show_all()
+        label.set_wrap(True)
+        pack(p, label)
+    p.show()
     return p

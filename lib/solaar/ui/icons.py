@@ -17,13 +17,14 @@
 
 import logging
 
+from gi.repository import Gdk
 from gi.repository import Gtk
 
 import solaar.gtk as gtk
 
 logger = logging.getLogger(__name__)
 
-LARGE_SIZE = Gtk.IconSize.DIALOG  # was 64
+LARGE_SIZE = 48  # was 64
 TRAY_INIT = "solaar-gnome-idle"
 TRAY_OKAY = "solaar-gnome-tray"
 TRAY_ATTENTION = "solaar-gnome-attention"
@@ -37,7 +38,7 @@ def _init_icon_paths():
     global _default_theme, _has_level_icons, _has_padded_level_icons
     if _default_theme:
         return
-    _default_theme = Gtk.IconTheme.get_default()
+    _default_theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
     logger.debug("icon theme paths: %s", _default_theme.get_search_path())
     if gtk.battery_icons_style == "symbolic":
         global TRAY_OKAY
@@ -152,7 +153,7 @@ def device_icon_set(name="_", kind=None):
 
 def device_icon_file(name, kind=None, size=LARGE_SIZE):
     icon_name = device_icon_name(name, kind)
-    return _default_theme.lookup_icon(icon_name, size, 0).get_filename() if icon_name is not None else None
+    return _default_theme.lookup_icon(icon_name, None, size, 1, Gtk.TextDirection.NONE, 0).get_file().get_path() if icon_name is not None else None
 
 
 def device_icon_name(name, kind=None):
@@ -171,8 +172,7 @@ def icon_file(name, size=LARGE_SIZE):
     _init_icon_paths()
     # has_icon() somehow returned False while lookup_icon returns non-None.
     # I guess it happens because share/solaar/icons/ has no hicolor and resolution subdirs
-    theme_icon = _default_theme.lookup_icon(name, size, 0)
-    if theme_icon:
-        file_name = theme_icon.get_filename()
-        return file_name
+    theme_icon = _default_theme.lookup_icon(name, None, size, 1, Gtk.TextDirection.NONE, 0)
+    if theme_icon and theme_icon.get_file():
+        return theme_icon.get_file().get_path()
     logger.warning("icon %s(%d) not found in current theme", name, size)

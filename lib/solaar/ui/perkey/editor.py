@@ -28,10 +28,11 @@ from enum import Enum
 
 import gi
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # NOQA: E402
 
 from solaar.i18n import _  # NOQA: E402
+from solaar.ui.widgets import pack
 
 from . import binding  # NOQA: E402
 from ._icons import attach_themed_icon  # NOQA: E402
@@ -75,35 +76,34 @@ class PerKeyEditor(Gtk.Box):
         # toolbar row
         toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        tools.get_style_context().add_class("linked")
-        toolbar.pack_start(tools, False, False, 0)
-        self._tool_buttons: dict[str, Gtk.RadioButton] = {}
+        tools.add_css_class("linked")
+        pack(toolbar, tools)
+        self._tool_buttons: dict[str, Gtk.ToggleButton] = {}
         self._gradient_swatch: GradientSwatch | None = None
-        first: Gtk.RadioButton | None = None
+        first: Gtk.ToggleButton | None = None
         supported = layout.supported_tools if layout else ("single", "rect", "bucket", "gradient")
         for name in supported:
+            btn = Gtk.ToggleButton()
+            if first is not None:
+                btn.set_group(first)
             if name == "gradient":
-                btn = Gtk.RadioButton.new_from_widget(first)
-                btn.set_mode(False)
                 self._gradient_swatch = GradientSwatch()
-                btn.add(self._gradient_swatch)
-                btn.get_accessible().set_name(_TOOL_TOOLTIPS["gradient"])
+                btn.set_child(self._gradient_swatch)
+                btn.update_property([Gtk.AccessibleProperty.LABEL], [_TOOL_TOOLTIPS["gradient"]])
                 btn.set_tooltip_text(_TOOL_TOOLTIPS["gradient"])
             else:
                 label, tip = _TOOL_LABELS.get(name, (name, ""))
                 icon_name = _TOOL_ICON_NAMES.get(name)
-                btn = Gtk.RadioButton.new_from_widget(first)
-                btn.set_mode(False)  # render as toggle button rather than radio
                 if icon_name and attach_themed_icon(btn, icon_name) is not None:
                     btn.set_tooltip_text(tip or label)
-                    btn.get_accessible().set_name(label)
+                    btn.update_property([Gtk.AccessibleProperty.LABEL], [label])
                 else:
                     btn.set_label(label)
                     btn.set_tooltip_text(tip)
             btn.connect(GtkSignal.TOGGLED.value, self._on_tool_toggled, name)
             if first is None:
                 first = btn
-            tools.pack_start(btn, False, False, 0)
+            pack(tools, btn)
             self._tool_buttons[name] = btn
 
         initial_active, initial_previous = 0xFF0000, 0xFF0000
@@ -116,11 +116,11 @@ class PerKeyEditor(Gtk.Box):
             initial_active, initial_previous = persisted
         self._palette = Palette(active=initial_active, previous=initial_previous)
         self._palette.connect(GtkSignal.COLOR_CHANGED.value, self._on_color_changed)
-        toolbar.pack_end(self._palette, False, False, 0)
+        pack(toolbar, self._palette, end=True)
         if self._gradient_swatch is not None:
             self._gradient_swatch.update(self._palette.get_color(), self._palette.get_last_color())
 
-        self.pack_start(toolbar, False, False, 0)
+        pack(self, toolbar)
 
         # canvas inside a scrolled window so wide layouts can scroll if the
         # window is shrunk below content size. propagate_natural_size lets the
@@ -132,12 +132,11 @@ class PerKeyEditor(Gtk.Box):
         scroll.set_propagate_natural_height(True)
         # Inset frame around the keyboard so it reads as a distinct panel
         # rather than floating flat against the dialog background.
-        scroll.set_shadow_type(Gtk.ShadowType.NONE)
-        scroll.get_style_context().add_class("solaar-card")
+        scroll.add_css_class("solaar-card")
         self._canvas = KeyboardCanvas()
         self._canvas.connect(GtkSignal.PAINT.value, self._on_canvas_paint)
-        scroll.add(self._canvas)
-        self.pack_start(scroll, True, True, 0)
+        scroll.set_child(self._canvas)
+        pack(self, scroll, True)
 
         self._canvas.set_active_color(self._palette.get_color())
         if self._gradient_swatch is not None:
@@ -148,6 +147,8 @@ class PerKeyEditor(Gtk.Box):
             logger.debug("zone_base_color read failed: %s", e)
             base = None
         self._canvas.set_zone_base_color(base)
+        if first is not None:
+            first.set_active(True)
         self._refresh_layout()
         self._sync_from_sink()
         self._unsubscribe = sink.subscribe(self._on_sink_update)
@@ -159,10 +160,6 @@ class PerKeyEditor(Gtk.Box):
             except Exception as e:
                 logger.debug("perkey sink unsubscribe failed: %s", e)
             self._unsubscribe = None
-        try:
-            self._palette.shutdown()
-        except Exception as e:
-            logger.debug("palette shutdown failed: %s", e)
 
     def _refresh_layout(self) -> None:
         if self._layout is None:
@@ -197,7 +194,7 @@ class PerKeyEditor(Gtk.Box):
         except Exception as e:
             logger.debug("set_palette_state failed: %s", e)
 
-    def _on_tool_toggled(self, btn: Gtk.RadioButton, name: str) -> None:
+    def _on_tool_toggled(self, btn: Gtk.ToggleButton, name: str) -> None:
         if btn.get_active():
             self._canvas.set_tool(name)
 

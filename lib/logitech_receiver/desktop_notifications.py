@@ -29,7 +29,8 @@ def notifications_available():
         import gi
 
         gi.require_version("Notify", "0.7")
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
 
         importlib.util.find_spec("gi.repository.GLib")
         importlib.util.find_spec("gi.repository.Gtk")
@@ -45,6 +46,7 @@ available = notifications_available()
 
 if available:
     from gi.repository import GLib
+    from gi.repository import Gdk
     from gi.repository import Gtk
     from gi.repository import Notify
 
@@ -111,7 +113,7 @@ if available:
         return icon_list
 
     def device_icon_name(name, kind=None):
-        _default_theme = Gtk.IconTheme.get_default()
+        _default_theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
         icon_list = device_icon_list(name, kind)
         for n in reversed(icon_list):
             if _default_theme.has_icon(n):

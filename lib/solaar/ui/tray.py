@@ -16,264 +16,162 @@
 ## 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import logging
-import os
 
-from enum import Enum
-from time import time
+from time import monotonic
 
 import gi
 
 from gi.repository import GLib
-from gi.repository import Gtk
-from gi.repository.Gdk import ScrollDirection
+try:
+    gi.require_version("Dbusmenu", "0.4")
+    from gi.repository import Dbusmenu
+except (ValueError, ImportError):
+    Dbusmenu = None
+from gi.repository import Gio
 
 import solaar.gtk as gtk
 
 from solaar import NAME
 from solaar.i18n import _
 
-from . import action
 from . import icons
 from . import window
 from .about import about
 
 logger = logging.getLogger(__name__)
 
-_TRAY_ICON_SIZE = 48
-_MENU_ICON_SIZE = Gtk.IconSize.LARGE_TOOLBAR
+ITEM = "/StatusNotifierItem"
+MENU = "/TrayMenu"
+INTERFACE = "org.kde.StatusNotifierItem"
+WATCHER = "org.kde.StatusNotifierWatcher"
+_PROPERTIES = {
+    "Category": "s", "Id": "s", "Title": "s", "Status": "s", "IconName": "s",
+    "IconPixmap": "a(iiay)", "AttentionIconName": "s", "AttentionIconPixmap": "a(iiay)",
+    "OverlayIconName": "s", "OverlayIconPixmap": "a(iiay)", "Menu": "o",
+    "ItemIsMenu": "b", "ToolTip": "(sa(iiay)ss)", "WindowId": "u",
+}
+_XML = '<node><interface name="' + INTERFACE + '">' + "".join(
+    f'<property name="{name}" type="{kind}" access="read"/>' for name, kind in _PROPERTIES.items()
+) + "".join(
+    f'<method name="{name}"><arg type="i" direction="in"/><arg type="{kind}" direction="in"/></method>'
+    for name, kind in (("Activate", "i"), ("SecondaryActivate", "i"), ("ContextMenu", "i"), ("Scroll", "s"))
+) + '<signal name="NewIcon"/><signal name="NewToolTip"/><signal name="NewStatus"><arg type="s"/></signal></interface></node>'
 
 
-class GtkSignal(Enum):
-    ACTIVATE = "activate"
-    SCROLL_EVENT = "scroll-event"
+def _item(label, callback=None, *args):
+    item = Dbusmenu.Menuitem.new()
+    item.property_set("label", label)
+    if callback:
+        item.connect("item-activated", lambda sender, _time: callback(sender, *args))
+    return item
 
 
-def _create_menu(quit_handler):
-    # per-device menu entries will be generated as-needed
-    menu = Gtk.Menu()
+class Indicator:
+    def __init__(self, quit_handler):
+        self.root = Dbusmenu.Menuitem.new()
+        self.server = Dbusmenu.Server.new(MENU)
+        self.server.set_root(self.root)
+        self.empty = _item(_("No supported device found"))
+        self.empty.property_set_bool("enabled", False)
+        self.root.child_append(self.empty)
+        separator = Dbusmenu.Menuitem.new()
+        separator.property_set("type", "separator")
+        self.root.child_append(separator)
+        self.root.child_append(_item(_("About %s") % NAME, about.show))
+        self.root.child_append(_item(_("Quit %s") % NAME, quit_handler))
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.status = "Passive"
+        self.icon_name = icons.TRAY_INIT
+        self.description = ""
+        self.timeout = 0
+        self.info = Gio.DBusNodeInfo.new_for_xml(_XML).interfaces[0]
+        self.registration = self.bus.register_object(ITEM, self.info, self.method, self.property, None)
+        self.watch = Gio.bus_watch_name_on_connection(self.bus, WATCHER, Gio.BusNameWatcherFlags.NONE, self.register, None)
 
-    no_receiver = Gtk.MenuItem.new_with_label(_("No supported device found"))
-    no_receiver.set_sensitive(False)
-    menu.append(no_receiver)
-    menu.append(Gtk.SeparatorMenuItem.new())
+    def register(self, connection, name, owner):
+        connection.call(owner, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
+                        GLib.Variant("(s)", (connection.get_unique_name(),)), None, Gio.DBusCallFlags.NONE, -1, None, None)
 
-    menu.append(action.make_image_menu_item(_("About %s") % NAME, "help-about", about.show))
-    menu.append(action.make_image_menu_item(_("Quit %s") % NAME, "application-exit", quit_handler))
+    def property(self, connection, sender, path, interface, name):
+        values = {
+            "Category": "Hardware", "Id": "indicator-solaar", "Title": NAME, "Status": self.status,
+            "IconName": self.icon_name, "IconPixmap": [], "AttentionIconName": icons.TRAY_ATTENTION,
+            "AttentionIconPixmap": [], "OverlayIconName": "", "OverlayIconPixmap": [],
+            "Menu": MENU, "ItemIsMenu": False, "ToolTip": ("", [], NAME, self.description), "WindowId": 0,
+        }
+        return GLib.Variant(_PROPERTIES[name], values[name])
 
-    menu.show_all()
-    return menu
+    def method(self, connection, sender, path, interface, name, parameters, invocation):
+        if name in ("Activate", "SecondaryActivate"):
+            window.toggle()
+        elif name == "Scroll":
+            delta, direction = parameters.unpack()
+            if direction == "vertical" and delta:
+                _scroll(-1 if delta > 0 else 1)
+        invocation.return_value(None)
+
+    def signal(self, name, value=None):
+        self.bus.emit_signal(None, ITEM, INTERFACE, name, value)
+
+    def set_status(self, status):
+        if status != self.status:
+            self.status = status
+            self.signal("NewStatus", GLib.Variant("(s)", (status,)))
+
+    def close(self):
+        if self.timeout:
+            GLib.source_remove(self.timeout)
+        self.set_status("Passive")
+        Gio.bus_unwatch_name(self.watch)
+        self.bus.unregister_object(self.registration)
 
 
 _last_scroll = 0
 
 
-def _scroll(tray_icon, event, direction=None):
-    if direction is None:
-        direction = event.direction
-        now = event.time / 1000.0
-    else:
-        now = None
-
-    if direction != ScrollDirection.UP and direction != ScrollDirection.DOWN:
-        # ignore all other directions
-        return
-
-    # don't bother even trying to scroll if less than two devices
-    if sum(map(lambda i: i[1] is not None, _devices_info)) < 2:
-        return
-
-    # scroll events come way too fast (at least 5-6 at once) so take a little break between them
-    global _last_scroll
-    now = now or time()
-    if now - _last_scroll < 0.33:  # seconds
+def _scroll(step):
+    global _last_scroll, _picked_device
+    devices = [info for info in _devices_info if info[1] is not None]
+    now = monotonic()
+    if len(devices) < 2 or now - _last_scroll < 0.33:
         return
     _last_scroll = now
-
-    global _picked_device
-    candidate = None
-
-    if _picked_device is None:
-        for info in _devices_info:
-            # pick first peripheral found
-            if info[1] is not None:
-                candidate = info
-                break
+    if _picked_device in devices:
+        index = (devices.index(_picked_device) + step) % len(devices)
+        _picked_device = devices[index]
     else:
-        found = False
-        for info in _devices_info:
-            if not info[1]:
-                # only conside peripherals
-                continue
-            # compare peripherals
-            if info[0:2] == _picked_device[0:2]:
-                if direction == ScrollDirection.UP and candidate:
-                    # select previous device
-                    break
-                found = True
-            else:
-                if found:
-                    candidate = info
-                    if direction == ScrollDirection.DOWN:
-                        break
-                    # if direction is up, but no candidate found before _picked,
-                    # let it run through all candidates, will get stuck with the last one
-                else:
-                    if direction == ScrollDirection.DOWN:
-                        # only use the first one, in case no candidates are after _picked
-                        if candidate is None:
-                            candidate = info
-                    else:
-                        candidate = info
-
-        # if the last _picked_device is gone, clear it
-        # the candidate will be either the first or last one remaining,
-        # depending on the scroll direction
-        if not found:
-            _picked_device = None
-
-    _picked_device = candidate or _picked_device
-    logger.debug("scroll: picked %s", _picked_device)
+        _picked_device = devices[0]
     _update_tray_icon()
 
 
-try:
-    try:
-        gi.require_version("AyatanaAppIndicator3", "0.1")
-        from gi.repository import AyatanaAppIndicator3 as AppIndicator3
-
-        ayatana_appindicator_found = True
-    except ValueError:
-        try:
-            gi.require_version("AppIndicator3", "0.1")
-            from gi.repository import AppIndicator3
-
-            ayatana_appindicator_found = False
-        except ValueError as exc:
-            # treat unavailable versions the same as unavailable packages
-            raise ImportError from exc
-
-    logger.debug(f"using {'Ayatana ' if ayatana_appindicator_found else ''}AppIndicator3")
-
-    # Defense against AppIndicator3 bug that treats files in current directory as icon files
-    # https://bugs.launchpad.net/ubuntu/+source/libappindicator/+bug/1363277
-    # Defense against bug that shows up in XFCE 4.16 where icons are not upscaled
-    def _icon_file(icon_name):
-        if gtk.tray_icon_size is None and not os.path.isfile(icon_name):
-            return icon_name
-        icon_info = Gtk.IconTheme.get_default().lookup_icon(
-            icon_name, gtk.tray_icon_size or _TRAY_ICON_SIZE, Gtk.IconLookupFlags.FORCE_SVG
-        )
-        return icon_info.get_filename() if icon_info else icon_name
-
-    def _create(menu):
-        icons._init_icon_paths()
-        ind = AppIndicator3.Indicator.new(
-            "indicator-solaar", _icon_file(icons.TRAY_INIT), AppIndicator3.IndicatorCategory.HARDWARE
-        )
-        ind.set_title(NAME)
-        ind.set_status(AppIndicator3.IndicatorStatus.ACTIVE)
-        # ind.set_attention_icon_full(_icon_file(icons.TRAY_ATTENTION), '') # works poorly for XFCE 16
-        # ind.set_label(NAME.lower(), NAME.lower())
-
-        ind.set_menu(menu)
-        ind.connect(GtkSignal.SCROLL_EVENT.value, _scroll)
-
-        return ind
-
-    def _hide(indicator):
-        indicator.set_status(AppIndicator3.IndicatorStatus.PASSIVE)
-
-    def _show(indicator):
-        indicator.set_status(AppIndicator3.IndicatorStatus.ACTIVE)
-
-    def _update_tray_icon():
-        if _picked_device and gtk.battery_icons_style != "solaar":
-            _ignore, _ignore, name, device = _picked_device
-            battery_level = device.battery_info.level if device.battery_info is not None else None
-            battery_charging = device.battery_info.charging() if device.battery_info is not None else None
-            tray_icon_name = icons.battery(battery_level, battery_charging)
-            description = f"{name}: {device.status_string()}"
-        else:
-            # there may be a receiver, but no peripherals
-            tray_icon_name = icons.TRAY_OKAY if _devices_info else icons.TRAY_INIT
-
-            description_lines = _generate_description_lines()
-            description = "\n".join(description_lines).rstrip("\n")
-
-        # icon_file = icons.icon_file(icon_name, _TRAY_ICON_SIZE)
-        _icon.set_icon_full(_icon_file(tray_icon_name), description)
-
-    def attention(reason=None):
-        if _icon.get_status() != AppIndicator3.IndicatorStatus.ATTENTION:
-            # _icon.set_attention_icon_full(_icon_file(icons.TRAY_ATTENTION), reason or '') # works poorly for XFCe 16
-            _icon.set_status(AppIndicator3.IndicatorStatus.ATTENTION)
-            GLib.timeout_add(10 * 1000, _icon.set_status, AppIndicator3.IndicatorStatus.ACTIVE)
-
-except ImportError:
-    logger.debug("using StatusIcon")
-
-    def _create(menu):
-        icon = Gtk.StatusIcon.new_from_icon_name(icons.TRAY_INIT)
-        icon.set_name(NAME.lower())
-        icon.set_title(NAME)
-        icon.set_tooltip_text(NAME)
-        icon.connect(GtkSignal.ACTIVATE.value, window.toggle)
-        icon.connect(GtkSignal.SCROLL_EVENT.value, _scroll)
-        icon.connect(
-            "popup-menu",
-            lambda icon, button, time: menu.popup(None, None, icon.position_menu, icon, button, time),
-        )
-
-        return icon
-
-    def _hide(icon):
-        icon.set_visible(False)
-
-    def _show(icon):
-        icon.set_visible(True)
-
-    def _update_tray_icon():
-        tooltip_lines = _generate_tooltip_lines()
-        tooltip = "\n".join(tooltip_lines).rstrip("\n")
-        _icon.set_tooltip_markup(tooltip)
-
-        if _picked_device and gtk.battery_icons_style != "solaar":
-            _ignore, _ignore, name, device = _picked_device
-            battery_level = device.battery_info.level if device.battery_info is not None else None
-            battery_charging = device.battery_info.charging() if device.battery_info is not None else None
-            tray_icon_name = icons.battery(battery_level, battery_charging)
-        else:
-            # there may be a receiver, but no peripherals
-            tray_icon_name = icons.TRAY_OKAY if _devices_info else icons.TRAY_ATTENTION
-        _icon.set_from_icon_name(tray_icon_name)
-
-    _icon_before_attention = None
-
-    def _blink(count):
-        global _icon_before_attention
-        if count % 2:
-            _icon.set_from_icon_name(icons.TRAY_ATTENTION)
-        else:
-            _icon.set_from_icon_name(_icon_before_attention)
-
-        if count > 0:
-            GLib.timeout_add(1000, _blink, count - 1)
-        else:
-            _icon_before_attention = None
-
-    def attention(reason=None):
-        global _icon_before_attention
-        if _icon_before_attention is None:
-            _icon_before_attention = _icon.get_icon_name()
-            GLib.idle_add(_blink, 9)
+def _update_tray_icon():
+    name = icons.TRAY_OKAY if _devices_info else icons.TRAY_INIT
+    if _picked_device and gtk.battery_icons_style != "solaar":
+        battery = _picked_device[-1].battery_info
+        name = icons.battery(battery.level, battery.charging()) if battery else icons.battery()
+    path = (icons.icon_file(name, gtk.tray_icon_size) if gtk.tray_icon_size else None) or name
+    if path != _icon.icon_name:
+        _icon.icon_name = path
+        _icon.signal("NewIcon")
+    description = "\n".join(_generate_description_lines())
+    if description != _icon.description:
+        _icon.description = description
+        _icon.signal("NewToolTip")
 
 
-def _generate_tooltip_lines():
-    if not _devices_info:
-        yield f"<b>{NAME}</b>: " + _("no receiver")
+def attention(reason=None):
+    if _icon is None:
         return
+    if _icon.timeout:
+        GLib.source_remove(_icon.timeout)
+    _icon.set_status("NeedsAttention")
 
-    yield from _generate_description_lines()
+    def restore():
+        _icon.timeout = 0
+        _icon.set_status("Active" if _devices_info else "Passive")
+        return GLib.SOURCE_REMOVE
+
+    _icon.timeout = GLib.timeout_add_seconds(10, restore)
 
 
 def _generate_description_lines():
@@ -285,7 +183,8 @@ def _generate_description_lines():
         if number is None:  # receiver
             continue
 
-        p = device.status_string()
+        name = GLib.markup_escape_text(name)
+        p = GLib.markup_escape_text(device.status_string() or "")
         if p:  # does it have any properties to print?
             yield f"<b>{name}</b>"
             if device.online:
@@ -342,8 +241,8 @@ def _add_device(device):
     _devices_info.insert(index, new_device_info)
 
     label = ("   " if device.number else "") + device.name
-    new_menu_item = action.make_image_menu_item(label, None, window.popup, receiver_path, device.number)
-    _menu.insert(new_menu_item, index)
+    new_menu_item = _item(label, window.popup, receiver_path, device.number)
+    _menu.child_add_position(new_menu_item, index)
 
     return index
 
@@ -352,7 +251,7 @@ def _remove_device(index):
     assert index is not None
 
     menu_items = _menu.get_children()
-    _menu.remove(menu_items[index])
+    _menu.child_delete(menu_items[index])
 
     removed_device = _devices_info.pop(index)
     global _picked_device
@@ -366,8 +265,9 @@ def _add_receiver(receiver):
     new_receiver_info = (receiver.path, None, receiver.name, None)
     _devices_info.insert(index, new_receiver_info)
     icon_name = icons.device_icon_name(receiver.name, receiver.kind)
-    new_menu_item = action.make_image_menu_item(receiver.name, icon_name, window.popup, receiver.path)
-    _menu.insert(new_menu_item, index)
+    new_menu_item = _item(receiver.name, window.popup, receiver.path)
+    new_menu_item.property_set("icon-name", icon_name or "")
+    _menu.child_add_position(new_menu_item, index)
     return 0
 
 
@@ -391,10 +291,8 @@ def _update_menu_item(index, device):
     level = device.battery_info.level if device.battery_info is not None else None
     charging = device.battery_info.charging() if device.battery_info is not None else None
     icon_name = icons.battery(level, charging)
-    menu_item.label.set_label(("  " if 0 < device.number <= 6 else "") + device.name + ": " + device.status_string())
-    image_widget = menu_item.icon
-    image_widget.set_sensitive(bool(device.online))
-    image_widget.set_from_icon_name(icon_name, _MENU_ICON_SIZE)
+    menu_item.property_set("label", ("  " if 0 < device.number <= 6 else "") + device.name + ": " + device.status_string())
+    menu_item.property_set("icon-name", icon_name)
 
 
 # for which device to show the battery info in systray, if more than one
@@ -412,22 +310,22 @@ _icon = None
 def init(_quit_handler):
     global _menu, _icon
     assert _menu is None
-    _menu = _create_menu(_quit_handler)
-    assert _icon is None
-    _icon = _create(_menu)
+    if Dbusmenu is None:
+        logger.warning("The tray menu requires the Dbusmenu introspection bindings")
+        return False
+    _icon = Indicator(_quit_handler)
+    _menu = _icon.root
     update()
+    return True
 
 
 def destroy():
-    global _icon, _menu, _devices_info
-    if _icon is not None:
-        i, _icon = _icon, None
-        _hide(i)
-        i = None
-
-    _icon = None
-    _menu = None
-    _devices_info = None
+    global _icon, _menu, _picked_device, _last_scroll
+    if _icon:
+        _icon.close()
+    _icon = _menu = _picked_device = None
+    _last_scroll = 0
+    _devices_info.clear()
 
 
 def update(device=None):
@@ -468,9 +366,7 @@ def update(device=None):
                 if index is not None:
                     _remove_device(index)
 
-        menu_items = _menu.get_children()
-        no_receivers_index = len(_devices_info)
-        menu_items[no_receivers_index].set_visible(not _devices_info)
+        _icon.empty.property_set_bool("visible", not _devices_info)
 
     global _picked_device
     if (not _picked_device or _last_scroll == 0) and device is not None and device.kind is not None:
@@ -479,8 +375,5 @@ def update(device=None):
 
     _update_tray_icon()
 
-    if _icon:
-        if not _devices_info:
-            _hide(_icon)
-        else:
-            _show(_icon)
+    if not _icon.timeout:
+        _icon.set_status("Active" if _devices_info else "Passive")

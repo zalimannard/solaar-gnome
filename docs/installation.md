@@ -74,26 +74,10 @@ If you are running the system version of Python you should have the
 `python3-pyudev`, `python3-psutil`, `python3-xlib`, `python3-evdev`, `python3-typing-extensions`, `dbus-python`
 or `python3-dbus`, and `python3-yaml` or `python3-pyyaml` packages installed.
 
-To run the GUI Solaar also requires Gtk3 and its GObject introspection bindings.
-If you are running the system version of Python in Debian/Ubuntu you should have the
-`python3-gi` and `gir1.2-gtk-3.0` packages installed.
-In Fedora you need `gtk3` and `python3-gobject`.
-You may have to install `gcc` and the Python development package (`python3-dev` or `python3-devel`,
-depending on your distribution).
-Other system packages may be required depending on your distribution, such as `python-gobject-common-devel` and `python-typing-extensions'.
-Although the Solaar CLI does not require Gtk3,
-`solaar config` does use Gtk3 capabilities to determine whether the Solaar GUI is running
-and thus should tell the Solaar GUI to update its information about settings
-so it is a good idea to have Gtk3 available even for the Solaar CLI.
-
-Solaar needs a library to interact with the system tray.
-The library that provides this interaction depends on the distribution and window system.
-If ayatana appindicator is available then it is best to have this library installed,
-e.g., by installing `libayatana-appindicator` or `gir1.2-ayatanaappindicator3-0.1` or similar,
-depending on distribution.
-Otherwise appindicator can sometimes be used,
-e.g., by installing `libappindicator-gtk3` or `gir1.2-appindicator3-0.1` or similar,
-depending on distribution.
+The graphical interface in this branch uses GTK 4.16 or later and libadwaita 1.6
+or later, with their GObject introspection bindings. Its status menu uses
+libdbusmenu-glib and a StatusNotifierItem host. On Arch Linux the packages
+are `gtk4`, `libadwaita`, `libdbusmenu-glib`, and `python-gobject`.
 
 If desktop notifications bindings are also installed
 (`gir1.2-notify-0.7` for Debian/Ubuntu),

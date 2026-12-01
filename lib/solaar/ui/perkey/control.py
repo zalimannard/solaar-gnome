@@ -29,10 +29,11 @@ from enum import Enum
 
 import gi
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # NOQA: E402
 
 from solaar.i18n import _  # NOQA: E402
+from solaar.ui.widgets import pack
 
 from . import dialog as dialog_mod  # NOQA: E402
 from .layouts import layout_for  # NOQA: E402
@@ -177,12 +178,12 @@ class PerKeyControl(Gtk.Box):
 
         self._summary = Gtk.Label(label=_("(not loaded)"))
         self._summary.set_xalign(0.0)
-        self.pack_start(self._summary, True, True, 0)
+        pack(self, self._summary, True)
 
         self._open_btn = Gtk.Button(label=_("Open editor…"))
         self._open_btn.set_tooltip_text(_("Paint key colors on a keyboard layout"))
         self._open_btn.connect(GtkSignal.CLICKED.value, self._on_open)
-        self.pack_end(self._open_btn, False, False, 0)
+        pack(self, self._open_btn, end=True)
 
     # ---- Control protocol ----
 
@@ -215,11 +216,11 @@ class PerKeyControl(Gtk.Box):
     def layout(self, sbox, label, change, spinner, failed) -> bool:
         # Match the standard Control packing order so our button sits where
         # every other setting's widget sits, just left of spinner/change-icon.
-        sbox.pack_start(label, False, False, 0)
-        sbox.pack_end(change, False, False, 0)
-        sbox.pack_end(self, False, False, 0)
-        sbox.pack_end(spinner, False, False, 0)
-        sbox.pack_end(failed, False, False, 0)
+        pack(sbox, label, True)
+        pack(sbox, change, end=True)
+        pack(sbox, self, end=True)
+        pack(sbox, spinner, end=True)
+        pack(sbox, failed, end=True)
         return self
 
     # ---- internal ----
