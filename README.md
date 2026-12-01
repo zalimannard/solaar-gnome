@@ -17,17 +17,7 @@ that are otherwise ignored by the Linux input system.
 [![codecov](https://codecov.io/gh/pwr-Solaar/Solaar/graph/badge.svg?token=D7YWFEWID6)](https://codecov.io/gh/pwr-Solaar/Solaar)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2+-blue.svg)](../LICENSE.txt)
 
-<p align="center">
-<img src="https://pwr-solaar.github.io/Solaar/screenshots/Solaar-main-window-multiple.png" width="54%"/>
-  &#160;
-<img src="https://pwr-solaar.github.io/Solaar/screenshots/Solaar-main-window-receiver.png" width="43%"/>
-</p>
-
-<p align="center">
-<img src="https://pwr-solaar.github.io/Solaar/screenshots/Solaar-main-window-back-divert.png" width="49%"/>
-  &#160;
-<img src="https://pwr-solaar.github.io/Solaar/screenshots/Solaar-rule-editor.png" width="48%"/>
-</p>
+![Solaar in the light Adwaita theme, showing battery level, pointer sensitivity and smooth scrolling for a demo mouse.](docs/screenshots/overview.png)
 
 Solaar supports:
 - pairing/unpairing of devices with receivers
