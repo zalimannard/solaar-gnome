@@ -67,7 +67,7 @@ def _item(label, callback=None, *args):
 
 
 class Indicator:
-    def __init__(self, quit_handler):
+    def __init__(self, quit_handler, service_name=None):
         self.root = Dbusmenu.Menuitem.new()
         self.server = Dbusmenu.Server.new(MENU)
         self.server.set_root(self.root)
@@ -80,6 +80,7 @@ class Indicator:
         self.root.child_append(_item(_("About %s") % NAME, about.show))
         self.root.child_append(_item(_("Quit %s") % NAME, quit_handler))
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.service_name = service_name or self.bus.get_unique_name()
         self.status = "Passive"
         self.icon_name = icons.TRAY_INIT
         self.description = ""
@@ -90,7 +91,7 @@ class Indicator:
 
     def register(self, connection, name, owner):
         connection.call(owner, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
-                        GLib.Variant("(s)", (connection.get_unique_name(),)), None, Gio.DBusCallFlags.NONE, -1, None, None)
+                        GLib.Variant("(s)", (self.service_name,)), None, Gio.DBusCallFlags.NONE, -1, None, None)
 
     def property(self, connection, sender, path, interface, name):
         values = {
@@ -307,13 +308,13 @@ _menu = None
 _icon = None
 
 
-def init(_quit_handler):
+def init(_quit_handler, *, service_name=None):
     global _menu, _icon
     assert _menu is None
     if Dbusmenu is None:
         logger.warning("The tray menu requires the Dbusmenu introspection bindings")
         return False
-    _icon = Indicator(_quit_handler)
+    _icon = Indicator(_quit_handler, service_name)
     _menu = _icon.root
     update()
     return True

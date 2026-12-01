@@ -62,7 +62,7 @@ def _startup(app, startup_hook, use_tray, show_window):
     common.start_async()
     desktop_notifications.init()
     if use_tray:
-        use_tray = tray.init(lambda _ignore: window.destroy())
+        use_tray = tray.init(lambda _ignore: window.destroy(), service_name=app.get_application_id())
     window.init(show_window or not use_tray, use_tray)
     startup_hook()
 
