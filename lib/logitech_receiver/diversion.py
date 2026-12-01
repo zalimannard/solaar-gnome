@@ -1534,6 +1534,7 @@ def _save_config_rule_file(file_name: str = _file_path):
     if logger.isEnabledFor(logging.INFO):
         logger.info("saving %d rule(s) to %s", len(rules_to_save), file_name)
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(file_name)), exist_ok=True)
         with open(file_name, "w") as f:
             if rules_to_save:
                 f.write("%YAML 1.3\n")  # Write version manually
@@ -1551,6 +1552,8 @@ def load_config_rule_file():
 
     if os.path.isfile(_file_path):
         rules = _load_rule_config(_file_path)
+    else:
+        rules = Rule([Rule([], source=_file_path), built_in_rules])
 
 
 def _load_rule_config(file_path: str) -> Rule:

@@ -66,3 +66,14 @@ but may be several versions behind the current version:
 [ubuntu universe repository]: http://packages.ubuntu.com/search?keywords=solaar&searchon=names&suite=all&section=all
 [nix flake]: https://github.com/Svenum/Solaar-Flake
 [debian]: https://packages.debian.org/search?keywords=solaar&searchon=names&suite=all&section=all
+
+### GNOME interface branch
+
+The desktop interface in this branch uses GTK 3 and libhandy 1. On Arch Linux,
+install `libhandy` alongside Solaar’s standard dependencies. The optional
+`adw-gtk-theme` package supplies the light and dark themes.
+
+Run `bin/solaar-gnome` from the checkout. It opens the running Solaar window
+if one exists. Quit any other running build first to switch to this one.
+When present, the launcher uses your `~/.config/solaar/start-solaar.py`
+(or its XDG configuration equivalent) for device initialization.

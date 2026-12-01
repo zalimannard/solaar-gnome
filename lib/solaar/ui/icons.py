@@ -24,9 +24,9 @@ import solaar.gtk as gtk
 logger = logging.getLogger(__name__)
 
 LARGE_SIZE = Gtk.IconSize.DIALOG  # was 64
-TRAY_INIT = "solaar-init"
-TRAY_OKAY = "solaar"
-TRAY_ATTENTION = "solaar-attention"
+TRAY_INIT = "solaar-gnome-idle"
+TRAY_OKAY = "solaar-gnome-tray"
+TRAY_ATTENTION = "solaar-gnome-attention"
 
 _default_theme = None
 _has_level_icons = False
@@ -113,6 +113,14 @@ def _battery_icon_name(level, charging):
     return icon_name
 
 
+def battery_symbolic(level, charging):
+    if level is None or level < 0:
+        return "battery-missing-symbolic"
+    rounded = min(100, max(0, round(level / 10) * 10))
+    state = "-charged" if charging and rounded == 100 else "-charging" if charging else ""
+    return f"battery-level-{rounded}{state}-symbolic"
+
+
 def lux(level=None):
     if level is None or level < 0:
         return "light_unknown"
@@ -151,7 +159,10 @@ def device_icon_name(name, kind=None):
     _init_icon_paths()
     icon_set = device_icon_set(name, kind)
     assert icon_set
-    for n in reversed(icon_set):
+    candidates = [f"{n}-symbolic" for n in reversed(icon_set)]
+    if kind is None:
+        candidates.insert(0, "drive-removable-media-symbolic")
+    for n in [*candidates, *reversed(icon_set)]:
         if _default_theme.has_icon(n):
             return n
 

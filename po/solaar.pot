@@ -2030,3 +2030,48 @@ msgstr  ""
 #, python-format
 msgid   "%(light_level)d lux"
 msgstr  ""
+
+msgid "Devices"
+msgstr ""
+
+msgid "Application menu"
+msgstr ""
+
+msgid "Search settings"
+msgstr ""
+
+msgid "Change permission"
+msgstr ""
+
+msgid "No matching settings"
+msgstr ""
+
+msgid "No settings available"
+msgstr ""
+
+msgid "Pointer"
+msgstr ""
+
+msgid "Scrolling"
+msgstr ""
+
+msgid "Device lighting"
+msgstr ""
+
+msgid "Audio"
+msgstr ""
+
+msgid "Buttons and keys"
+msgstr ""
+
+msgid "General"
+msgstr ""
+
+msgid "Rule actions"
+msgstr ""
+
+msgid "Technical details"
+msgstr ""
+
+msgid "Could not save rules"
+msgstr ""

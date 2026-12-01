@@ -30,6 +30,7 @@ from solaar.ui.config_panel import change_setting
 from solaar.ui.config_panel import record_setting
 from solaar.ui.window import find_device
 
+from . import appearance
 from . import common
 from . import desktop_notifications
 from . import diversion_rules
@@ -57,6 +58,7 @@ class GtkSignal(Enum):
 
 def _startup(app, startup_hook, use_tray, show_window):
     logger.debug("startup registered=%s, remote=%s", app.get_is_registered(), app.get_is_remote())
+    appearance.init()
     common.start_async()
     desktop_notifications.init()
     if use_tray:

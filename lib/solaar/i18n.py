@@ -33,7 +33,8 @@ def _find_locale_path(locale_domain: str) -> str:
     prefix_share = os.path.normpath(os.path.join(os.path.realpath(sys.path[0]), ".."))
     src_share = os.path.normpath(os.path.join(os.path.realpath(sys.path[0]), "..", "share"))
 
-    for location in prefix_share, src_share:
+    module_share = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "share"))
+    for location in module_share, prefix_share, src_share:
         mo_files = glob(os.path.join(location, "locale", "*", "LC_MESSAGES", f"{locale_domain}.mo"))
         if mo_files:
             return os.path.join(location, "locale")

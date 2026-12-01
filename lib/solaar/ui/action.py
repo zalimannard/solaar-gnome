@@ -89,7 +89,9 @@ def unpair(window, device):
     )
     qdialog.set_icon_name("remove")
     qdialog.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
-    qdialog.add_button(_("Unpair"), Gtk.ResponseType.ACCEPT)
+    remove = qdialog.add_button(_("Unpair"), Gtk.ResponseType.ACCEPT)
+    remove.get_style_context().add_class("destructive-action")
+    qdialog.set_default_response(Gtk.ResponseType.CANCEL)
     choice = qdialog.run()
     qdialog.destroy()
     if choice == Gtk.ResponseType.ACCEPT:

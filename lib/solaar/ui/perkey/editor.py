@@ -74,6 +74,9 @@ class PerKeyEditor(Gtk.Box):
 
         # toolbar row
         toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        tools.get_style_context().add_class("linked")
+        toolbar.pack_start(tools, False, False, 0)
         self._tool_buttons: dict[str, Gtk.RadioButton] = {}
         self._gradient_swatch: GradientSwatch | None = None
         first: Gtk.RadioButton | None = None
@@ -84,6 +87,7 @@ class PerKeyEditor(Gtk.Box):
                 btn.set_mode(False)
                 self._gradient_swatch = GradientSwatch()
                 btn.add(self._gradient_swatch)
+                btn.get_accessible().set_name(_TOOL_TOOLTIPS["gradient"])
                 btn.set_tooltip_text(_TOOL_TOOLTIPS["gradient"])
             else:
                 label, tip = _TOOL_LABELS.get(name, (name, ""))
@@ -99,7 +103,7 @@ class PerKeyEditor(Gtk.Box):
             btn.connect(GtkSignal.TOGGLED.value, self._on_tool_toggled, name)
             if first is None:
                 first = btn
-            toolbar.pack_start(btn, False, False, 0)
+            tools.pack_start(btn, False, False, 0)
             self._tool_buttons[name] = btn
 
         initial_active, initial_previous = 0xFF0000, 0xFF0000
@@ -128,7 +132,8 @@ class PerKeyEditor(Gtk.Box):
         scroll.set_propagate_natural_height(True)
         # Inset frame around the keyboard so it reads as a distinct panel
         # rather than floating flat against the dialog background.
-        scroll.set_shadow_type(Gtk.ShadowType.IN)
+        scroll.set_shadow_type(Gtk.ShadowType.NONE)
+        scroll.get_style_context().add_class("solaar-card")
         self._canvas = KeyboardCanvas()
         self._canvas.connect(GtkSignal.PAINT.value, self._on_canvas_paint)
         scroll.add(self._canvas)

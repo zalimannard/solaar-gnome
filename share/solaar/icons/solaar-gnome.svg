@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Solaar</title>
+  <defs>
+    <linearGradient id="rim"><stop stop-color="#a65113"/><stop offset=".18" stop-color="#e9912e"/><stop offset=".82" stop-color="#cc721d"/><stop offset="1" stop-color="#9b4917"/></linearGradient>
+    <linearGradient id="shell" x2=".28" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ffdc72"/><stop offset=".57" stop-color="#ffbd50"/><stop offset="1" stop-color="#f8a437"/></linearGradient>
+  </defs>
+  <rect x="26" y="12" width="76" height="106" rx="38" fill="url(#rim)"/>
+  <rect x="26" y="8" width="76" height="104" rx="38" fill="url(#shell)"/>
+  <path d="M64 9v20m0 14v9M27 54q37-10 74 0" fill="none" stroke="#ab621e" stroke-opacity=".62" stroke-width="2.5"/>
+  <rect x="58" y="21" width="12" height="25" rx="6" fill="#744524"/>
+  <rect x="60" y="23" width="8" height="18" rx="4" fill="#fff3cd"/>
+  <g transform="translate(64 83)" fill="#97501d" stroke="#97501d" stroke-width="2.6" stroke-linecap="round">
+    <circle r="5" stroke="none"/>
+    <path d="M0-12v3m0 18v3m-12-12h3m18 0h3m-20.5-8.5 2 2m13 13 2 2m0-17-2 2m-13 13-2 2" fill="none"/>
+  </g>
+</svg>

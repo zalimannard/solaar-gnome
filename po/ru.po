@@ -2103,3 +2103,51 @@ msgstr  "Беспроводное соединение между этим ус�
 #, python-format
 msgid   "%(light_level)d lux"
 msgstr  "%(light_level)d люкс"
+
+msgid "Devices"
+msgstr "Устройства"
+
+msgid "Application menu"
+msgstr "Меню приложения"
+
+msgid "Search settings"
+msgstr "Поиск по настройкам"
+
+msgid "Change permission"
+msgstr "Разрешение на изменение"
+
+msgid "No matching settings"
+msgstr "Подходящих настроек нет"
+
+msgid "No settings available"
+msgstr "Нет доступных настроек"
+
+msgid "Pointer"
+msgstr "Указатель"
+
+msgid "Scrolling"
+msgstr "Прокрутка"
+
+msgid "Device lighting"
+msgstr "Подсветка"
+
+msgid "Audio"
+msgstr "Звук"
+
+msgid "Buttons and keys"
+msgstr "Кнопки и клавиши"
+
+msgid "General"
+msgstr "Основные"
+
+msgid "Rule actions"
+msgstr "Действия с правилом"
+
+msgid "Technical details"
+msgstr "Технические сведения"
+
+msgid "Could not save rules"
+msgstr "Не удалось сохранить правила"
+
+msgid "Haptic Feedback Level"
+msgstr "Сила тактильной отдачи"

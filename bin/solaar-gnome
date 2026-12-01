@@ -1,0 +1,23 @@
+#!/bin/sh
+# Use the running application's activation path without starting another HID listener.
+set -eu
+app=io.github.pwr_solaar.solaar
+object=/io/github/pwr_solaar/solaar
+if [ "$(gdbus call --session --timeout 2 --dest org.freedesktop.DBus \
+    --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner "$app" 2>/dev/null)" = "(true,)" ]; then
+    case " $* " in
+        *" --window=hide "*) exit 0 ;;
+    esac
+    if gdbus call --session --timeout 2 --dest "$app" --object-path "$object" \
+        --method org.freedesktop.Application.Activate '{}' >/dev/null 2>&1; then
+        exit 0
+    fi
+fi
+
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export PYTHONPATH="$prefix/lib${PYTHONPATH:+:$PYTHONPATH}"
+startup="${XDG_CONFIG_HOME:-$HOME/.config}/solaar/start-solaar.py"
+if [ -f "$startup" ]; then
+    exec /usr/bin/python "$startup" "$@"
+fi
+exec /usr/bin/python -m solaar.gtk "$@"

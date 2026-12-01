@@ -32,9 +32,9 @@ class AboutView:
         self.view: Union[Gtk.AboutDialog, None] = None
 
     def init_ui(self) -> None:
-        self.view = Gtk.AboutDialog()
+        self.view = Gtk.AboutDialog(use_header_bar=True)
         self.view.set_program_name(NAME)
-        self.view.set_logo_icon_name(NAME.lower())
+        self.view.set_logo_icon_name("solaar-gnome")
         self.view.set_license_type(Gtk.License.GPL_2_0)
 
         self.view.connect(GtkSignal.RESPONSE.value, lambda x, y: self.handle_close(x))

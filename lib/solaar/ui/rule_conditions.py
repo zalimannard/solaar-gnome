@@ -40,7 +40,7 @@ class ConditionUI(RuleComponentUI):
 
     @classmethod
     def icon_name(cls):
-        return "dialog-question"
+        return "dialog-question-symbolic"
 
 
 class ProcessUI(ConditionUI):
@@ -146,7 +146,7 @@ class FeatureUI(ConditionUI):
 
     def _on_update(self, *args):
         super()._on_update(*args)
-        icon = "dialog-warning" if not self.component.feature else ""
+        icon = "dialog-warning-symbolic" if not self.component.feature else ""
         self.field.get_child().set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
 
     @classmethod
@@ -269,7 +269,7 @@ class KeyUI(ConditionUI):
 
     def _on_update(self, *args):
         super()._on_update(*args)
-        icon = "dialog-warning" if not self.component.key or not self.component.action else ""
+        icon = "dialog-warning-symbolic" if not self.component.key or not self.component.action else ""
         self.key_field.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
 
     @classmethod
@@ -310,7 +310,7 @@ class KeyIsDownUI(ConditionUI):
 
     def _on_update(self, *args):
         super()._on_update(*args)
-        icon = "dialog-warning" if not self.component.key else ""
+        icon = "dialog-warning-symbolic" if not self.component.key else ""
         self.key_field.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
 
     @classmethod
@@ -374,7 +374,7 @@ class TestUI(ConditionUI):
         self._change_status_icon()
 
     def _change_status_icon(self):
-        icon = "dialog-warning" if (self.test.get_active_text() or "").strip() not in diversion.TESTS else ""
+        icon = "dialog-warning-symbolic" if (self.test.get_active_text() or "").strip() not in diversion.TESTS else ""
         self.test.get_child().set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
 
     @classmethod
@@ -495,11 +495,11 @@ class TestBytesUI(ConditionUI):
         if not self.component:
             return
         begin, end, *etc = self.component.test
-        icon = "dialog-warning" if end <= begin else ""
+        icon = "dialog-warning-symbolic" if end <= begin else ""
         self.fields["end"].set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
         if len(self.component.test) == 4:
             *etc, minimum, maximum = self.component.test
-            icon = "dialog-warning" if maximum < minimum else ""
+            icon = "dialog-warning-symbolic" if maximum < minimum else ""
             self.fields["maximum"].set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
 
     @classmethod
@@ -576,7 +576,7 @@ class MouseGestureUI(ConditionUI):
         for i, f in enumerate(self.fields):
             if f.get_visible():
                 icon = (
-                    "dialog-warning"
+                    "dialog-warning-symbolic"
                     if i < len(self.component.movements) and self.component.movements[i] not in self.MOVE_NAMES
                     else ""
                 )

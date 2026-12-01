@@ -249,7 +249,7 @@ class ChoiceControlBig(Gtk.Entry, Control):
 
     def changed(self, *args):
         self.value = self.get_choice()
-        icon = "dialog-warning" if self.value is None else "dialog-question" if self.get_sensitive() else ""
+        icon = "dialog-warning-symbolic" if self.value is None else "dialog-question-symbolic" if self.get_sensitive() else ""
         self.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, icon)
         tooltip = _("Incomplete") if self.value is None else _("Complete - ENTER to change")
         self.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, tooltip)
@@ -800,7 +800,7 @@ class HeteroKeyControl(Gtk.HBox, Control):
             _write_async(self.sbox.setting, new_state, self.sbox)
 
 
-_allowables_icons = {True: "changes-allow", False: "changes-prevent", settings.SENSITIVITY_IGNORE: "dialog-error"}
+_allowables_icons = {True: "changes-allow-symbolic", False: "changes-prevent-symbolic", settings.SENSITIVITY_IGNORE: "dialog-error-symbolic"}
 _allowables_tooltips = {
     True: _("Changes allowed"),
     False: _("No changes allowed"),
@@ -1015,16 +1015,17 @@ def _create_sbox(s, _device):
     sbox.kind = s.kind
     if s.description:
         sbox.set_tooltip_text(s.description)
-    lbl = Gtk.Label(label=s.label)
+    lbl = Gtk.Label(label=s.label, xalign=0, wrap=True)
+    lbl.set_max_width_chars(32)
     label = Gtk.EventBox()
     label.add(lbl)
     spinner = Gtk.Spinner()
     spinner.set_tooltip_text(_("Working") + "...")
     sbox._spinner = spinner
-    failed = Gtk.Image.new_from_icon_name("dialog-warning", Gtk.IconSize.SMALL_TOOLBAR)
+    failed = Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.SMALL_TOOLBAR)
     failed.set_tooltip_text(_("Read/write operation failed."))
     sbox._failed = failed
-    change_icon = Gtk.Image.new_from_icon_name("changes-prevent", Gtk.IconSize.LARGE_TOOLBAR)
+    change_icon = Gtk.Image.new_from_icon_name("changes-prevent-symbolic", Gtk.IconSize.LARGE_TOOLBAR)
     sbox._change_icon = change_icon
     _change_icon(False, change_icon)
     change = Gtk.Button()
@@ -1075,6 +1076,8 @@ def _create_sbox(s, _device):
     control.set_sensitive(False)  # the first read will enable it
     control.layout(sbox, label, change, spinner, failed)
     sbox._control = control
+    control.get_accessible().set_name(s.label)
+    change.get_accessible().set_name(_("Change permission") + " · " + s.label)
     sbox.show_all()
     spinner.start()  # the first read will stop it
     failed.set_visible(False)
@@ -1117,19 +1120,74 @@ _box = None
 _items = {}
 
 
+def _group_name(name):
+    if name.startswith(("dpi", "pointer", "speed-change", "report_rate")):
+        return _("Pointer")
+    if any(part in name for part in ("scroll", "smart-shift", "hires-smooth", "crown")):
+        return _("Scrolling")
+    if any(part in name for part in ("lighting", "backlight", "rgb", "led", "brightness", "onboard-effect")):
+        return _("Device lighting")
+    if name.startswith(("headset", "sidetone", "equalizer")):
+        return _("Audio")
+    if any(part in name for part in ("key", "button", "gesture", "fn-swap", "haptic", "force-sensing")):
+        return _("Buttons and keys")
+    return _("General")
+
+
+def _add_row(setting, row):
+    title = _group_name(setting.name)
+    if title not in _box.groups:
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        heading = Gtk.Label(label=title, xalign=0)
+        heading.get_style_context().add_class("solaar-section-title")
+        section.add(heading)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        card.get_style_context().add_class("solaar-settings")
+        section.add(card)
+        _box.pack_start(section, False, False, 0)
+        section.show_all()
+        _box.groups[title] = card
+    _box.groups[title].pack_start(row, False, False, 0)
+
+
+def _filter_rows(*_args):
+    if _box is None:
+        return
+    query = _box.search.get_text().strip().casefold()
+    visible_groups = set()
+    for key, row in _items.items():
+        visible = key[:2] == _box._last_device and query in row.search_text
+        row.set_visible(visible)
+        if visible:
+            visible_groups.add(row.get_parent())
+    for card in _box.groups.values():
+        card.get_parent().set_visible(card in visible_groups)
+    _box.empty.set_text(_("No matching settings") if query else _("No settings available"))
+    _box.empty.set_visible(not visible_groups)
+
+
 def create():
     global _box
     assert _box is None
-    _box = Gtk.VBox(homogeneous=False, spacing=4)
+    panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    _box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
     _box._last_device = None
+    _box.groups = {}
+    _box.search = Gtk.SearchEntry(placeholder_text=_("Search settings"))
+    _box.search.get_accessible().set_name(_("Search settings"))
+    _box.search.connect("search-changed", _filter_rows)
+    panel.pack_start(_box.search, False, False, 0)
+    _box.empty = Gtk.Label(margin=16)
+    _box.empty.get_style_context().add_class("dim-label")
+    _box.pack_end(_box.empty, False, False, 0)
 
     config_scroll = Gtk.ScrolledWindow()
     config_scroll.add(_box)
-    config_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-    config_scroll.set_shadow_type(Gtk.ShadowType.NONE)  # was IN
-    config_scroll.set_size_request(0, 350)  # ask for enough vertical space for about eight settings
-
-    return config_scroll
+    config_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    config_scroll.set_shadow_type(Gtk.ShadowType.NONE)
+    config_scroll.set_min_content_height(120)
+    panel.pack_start(config_scroll, True, True, 0)
+    return panel
 
 
 def update(device, is_online=None):
@@ -1144,10 +1202,7 @@ def update(device, is_online=None):
         _box.set_visible(False)
         _box._last_device = device_id
 
-    # hide controls belonging to other devices
-    for k, sbox in _items.items():
-        sbox = _items[k]
-        sbox.set_visible(k[0:2] == device_id)
+        _box.search.set_text("")
 
     for s in device.settings:
         k = (device_id[0], device_id[1], s.name)
@@ -1159,11 +1214,14 @@ def update(device, is_online=None):
             if sbox is None:
                 continue
             _items[k] = sbox
-            _box.pack_start(sbox, False, False, 0)
+            sbox.get_style_context().add_class("solaar-setting")
+            sbox.search_text = " ".join((s.name, s.label, _group_name(s.name), s.description or "")).casefold()
+            _add_row(s, sbox)
         sensitive = device.persister.get_sensitivity(s.name) if device.persister else True
         _read_async(s, False, sbox, is_online, sensitive)
 
     _apply_rgb_gates(device)
+    _filter_rows()
     _box.set_visible(True)
 
 
@@ -1175,8 +1233,8 @@ def clean(device):
     device_id = (device.receiver.path if device.receiver else device.path, device.number)
     for k in list(_items.keys()):
         if k[0:2] == device_id:
-            _box.remove(_items[k])
-            del _items[k]
+            _items.pop(k).destroy()
+    _filter_rows()
 
 
 def destroy():

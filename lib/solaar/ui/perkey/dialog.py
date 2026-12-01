@@ -85,9 +85,12 @@ class PerKeyEditorDialog:
         self._sink = sink
         self._window = Gtk.Window()
         self._window.set_title(_("Per-key Lighting") + " — " + sink.title)
+        header = Gtk.HeaderBar(title=_("Per-key Lighting"), subtitle=sink.title, show_close_button=True)
+        header.show()
+        self._window.set_titlebar(header)
         self._window.connect(GtkSignal.DELETE_EVENT.value, self._on_delete)
         self._wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self._wrapper.set_border_width(8)
+        self._wrapper.set_border_width(16)
         self._window.add(self._wrapper)
         self._editor = PerKeyEditor(sink, layout)
         self._wrapper.pack_start(self._editor, True, True, 0)

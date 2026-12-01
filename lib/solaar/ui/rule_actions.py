@@ -40,7 +40,7 @@ class ActionUI(RuleComponentUI):
 
     @classmethod
     def icon_name(cls):
-        return "go-next"
+        return "go-next-symbolic"
 
 
 class KeyPressUI(ActionUI):
@@ -103,7 +103,7 @@ class KeyPressUI(ActionUI):
         for i, f in enumerate(self.fields):
             if f.get_visible():
                 icon = (
-                    "dialog-warning"
+                    "dialog-warning-symbolic"
                     if i < len(self.component.key_names) and self.component.key_names[i] not in self.KEY_NAMES
                     else ""
                 )

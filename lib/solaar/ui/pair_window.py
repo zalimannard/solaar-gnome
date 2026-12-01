@@ -180,7 +180,7 @@ def _show_passcode(assistant, receiver, passkey):
         assistant,
         Gtk.AssistantPageType.PROGRESS,
         intro_text,
-        "preferences-desktop-peripherals",
+        "input-mouse-symbolic",
         page_text,
     )
     assistant.set_page_complete(page, True)
@@ -188,24 +188,24 @@ def _show_passcode(assistant, receiver, passkey):
 
 
 def _create_assistant(receiver, ok, finish, title, text):
-    assistant = Gtk.Assistant()
+    assistant = Gtk.Assistant(use_header_bar=True)
     assistant.set_title(title)
-    assistant.set_icon_name("list-add")
-    assistant.set_size_request(400, 240)
-    assistant.set_resizable(False)
+    assistant.set_icon_name("list-add-symbolic")
+    assistant.set_default_size(480, 340)
     assistant.set_role("pair-device")
     if ok:
         page_intro = _create_page(
             assistant,
             Gtk.AssistantPageType.PROGRESS,
             title,
-            "preferences-desktop-peripherals",
+            "input-mouse-symbolic",
             text,
         )
         spinner = Gtk.Spinner()
         spinner.set_visible(True)
         spinner.start()
-        page_intro.pack_end(spinner, True, True, 24)
+        spinner.set_halign(Gtk.Align.CENTER)
+        page_intro.pack_end(spinner, False, False, 6)
         assistant.set_page_complete(page_intro, True)
     else:
         page_intro = _create_failure_page(assistant, receiver.pairing.error)
@@ -217,7 +217,7 @@ def _create_assistant(receiver, ok, finish, title, text):
 def _create_success_page(assistant, device):
     def _check_encrypted(device, assistant, hbox):
         if assistant.is_drawable() and device.link_encrypted is False:
-            hbox.pack_start(Gtk.Image.new_from_icon_name("security-low", Gtk.IconSize.MENU), False, False, 0)
+            hbox.pack_start(Gtk.Image.new_from_icon_name("security-low-symbolic", Gtk.IconSize.MENU), False, False, 0)
             hbox.pack_start(Gtk.Label(label=_("The wireless link is not encrypted")), False, False, 0)
             hbox.show_all()
         return False
@@ -229,8 +229,8 @@ def _create_success_page(assistant, device):
     icon_name = icons.device_icon_name(device.name, device.kind)
     device_icon.set_from_icon_name(icon_name, icons.LARGE_SIZE)
     page.pack_start(device_icon, True, True, 0)
-    device_label = Gtk.Label()
-    device_label.set_markup(f"<b>{device.name}</b>")
+    device_label = Gtk.Label(label=device.name)
+    device_label.get_style_context().add_class("solaar-title")
     page.pack_start(device_label, True, True, 0)
     hbox = Gtk.HBox(homogeneous=False, spacing=8)
     hbox.pack_start(Gtk.Label(label=" "), False, False, 0)
@@ -253,13 +253,13 @@ def _create_failure_page(assistant, error) -> None:
         text = _("More paired devices than receiver can support.")
     else:
         text = _("No further details are available about the error.")
-    _create_page(assistant, Gtk.AssistantPageType.SUMMARY, header, "dialog-error", text)
+    _create_page(assistant, Gtk.AssistantPageType.SUMMARY, header, "dialog-error-symbolic", text)
     assistant.next_page()
     assistant.commit()
 
 
 def _create_page(assistant, kind, header=None, icon_name=None, text=None) -> Gtk.VBox:
-    p = Gtk.VBox(homogeneous=False, spacing=8)
+    p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=18)
     assistant.append_page(p)
     assistant.set_page_type(p, kind)
     if header:
@@ -267,12 +267,14 @@ def _create_page(assistant, kind, header=None, icon_name=None, text=None) -> Gtk
         p.pack_start(item, False, True, 0)
         label = Gtk.Label(label=header)
         label.set_line_wrap(True)
-        item.pack_start(label, True, True, 0)
+        label.set_xalign(0)
+        label.get_style_context().add_class("solaar-title")
+        item.pack_end(label, True, True, 0)
         if icon_name:
             icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
             item.pack_start(icon, False, False, 0)
     if text:
-        label = Gtk.Label(label=text)
+        label = Gtk.Label(label=text, xalign=0, max_width_chars=52)
         label.set_line_wrap(True)
         p.pack_start(label, False, False, 0)
     p.show_all()
