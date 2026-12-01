@@ -1,5 +1,6 @@
 import textwrap
 
+from types import SimpleNamespace
 from unittest import mock
 from unittest.mock import mock_open
 
@@ -90,6 +91,31 @@ def test_key_is_down():
     result = diversion.key_is_down(key=diversion.CONTROL.G2)
 
     assert result is False
+
+
+@pytest.mark.parametrize(("volume_key", "keycode"), [("XF86_AudioLowerVolume", 122), ("XF86_AudioRaiseVolume", 123)])
+def test_volume_shortcut_after_display_initialization(monkeypatch, volume_key, keycode):
+    display = mock.Mock()
+    display.get_default_seat.return_value.get_keyboard.return_value.get_modifier_state.return_value = 0
+    keycodes = {diversion.XK_KEYS["Shift_L"]: 50, diversion.XK_KEYS[volume_key]: keycode}
+
+    def map_keyval(keysym):
+        return SimpleNamespace(keys=[SimpleNamespace(keycode=keycodes[keysym], group=0, level=0)])
+
+    display.map_keyval.side_effect = map_keyval
+    get_display = mock.Mock(return_value=None)
+    monkeypatch.setattr(diversion.Gdk.Display, "get_default", get_display)
+    monkeypatch.setattr(diversion, "kbdgroup", lambda: 0)
+    monkeypatch.setattr(diversion, "wayland", True)
+    send = mock.Mock()
+    monkeypatch.setattr(diversion, "simulate_key", send)
+    shortcut = diversion.KeyPress(["Shift_L", volume_key])
+    shortcut.evaluate(None, None, None, True)
+    send.assert_not_called()
+
+    get_display.return_value = display
+    shortcut.evaluate(None, None, None, True)
+    assert send.call_args_list == [mock.call(50, 1), mock.call(keycode, 1), mock.call(keycode, 0), mock.call(50, 0)]
 
 
 def test_feature():

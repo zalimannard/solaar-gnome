@@ -98,11 +98,6 @@ _BUTTON_PRESS = 3
 
 CLICK, DEPRESS, RELEASE = "click", "depress", "release"
 
-gdisplay = Gdk.Display.get_default()  # can be None if Solaar is run without a full window system
-gkeymap = gdisplay
-if logger.isEnabledFor(logging.INFO):
-    logger.info("GDK Keymap %sset up", "" if gkeymap else "not ")
-
 wayland = os.getenv("WAYLAND_DISPLAY")  # is this Wayland?
 if wayland:
     logger.warning(
@@ -768,7 +763,10 @@ MODIFIER_MASK = MODIFIERS["Shift"] + MODIFIERS["Control"] + MODIFIERS["Alt"] + M
 
 
 def _keyboard_modifiers():
-    seat = gkeymap.get_default_seat() if gkeymap else None
+    display = Gdk.Display.get_default()
+    if display is None:
+        return None
+    seat = display.get_default_seat()
     keyboard = seat.get_keyboard() if seat else None
     return keyboard.get_modifier_state() if keyboard else 0
 
@@ -792,8 +790,8 @@ class Modifiers(Condition):
     def evaluate(self, feature, notification: HIDPPNotification, device, last_result):
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug("evaluate condition: %s", self)
-        if gkeymap:
-            current = _keyboard_modifiers()  # get the current keyboard modifier
+        current = _keyboard_modifiers()
+        if current is not None:
             return self.desired == (current & MODIFIER_MASK)
         else:
             logger.warning("no keymap so cannot determine modifier keys")
@@ -1109,8 +1107,11 @@ def keysym_to_keycode(keysym, _modifiers) -> Tuple[int, int]:  # maybe should ta
     This is an attempt to reverse the keycode to keysym mappping in XKB.
     It may not be completely general.
     """
+    display = Gdk.Display.get_default()
+    if display is None:
+        return None, None
     group = kbdgroup() or 0
-    keycodes = gkeymap.map_keyval(keysym)
+    keycodes = display.map_keyval(keysym)
     (keycode, level) = (None, None)
     for k in keycodes.keys:  # mappings that have the correct group
         if group == k.group and k.keycode < 256 and (level is None or k.level < level):
@@ -1121,7 +1122,7 @@ def keysym_to_keycode(keysym, _modifiers) -> Tuple[int, int]:  # maybe should ta
 
     for k in keycodes.keys:  # mappings for group 0 where keycode only has group 0 mappings
         if 0 == k.group and k.keycode < 256 and (level is None or k.level < level):
-            (a, m, vs) = gkeymap.map_keycode(k.keycode)
+            (a, m, vs) = display.map_keycode(k.keycode)
             if a and all(mk.group == 0 for mk in m):
                 keycode = k.keycode
                 level = k.level
@@ -1186,8 +1187,8 @@ class KeyPress(Action):
                 self.mods(level, modifiers, _KEY_RELEASE)
 
     def evaluate(self, feature, notification: HIDPPNotification, device, last_result):
-        if gkeymap:
-            current = _keyboard_modifiers()
+        current = _keyboard_modifiers()
+        if current is not None:
             if logger.isEnabledFor(logging.INFO):
                 logger.info(
                     "KeyPress action: %s %s, group %s, modifiers %s",
